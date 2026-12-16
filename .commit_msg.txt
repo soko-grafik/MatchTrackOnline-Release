@@ -8,4 +8,4 @@ Letzte Änderungen:
 * chore(tactics): remove Digitale Taktiktafel from frontend navigation, permissions and routes (8dfdfebd)
 * ui(navbar): hide top menu button below 768px and align slide-in drawer header height and close button (18a158d9)
 
-Build-Zeitstempel: 2026-12-16 09:38:45
+Build-Zeitstempel: 2026-12-16 09:42:00

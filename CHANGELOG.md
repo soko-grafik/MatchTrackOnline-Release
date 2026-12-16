@@ -1,6 +1,6 @@
 # 📋 MatchTrack Online - Versions-Changelog
 
-## Release: 2026-12-16 09:38:45 (Dev Commit: `acd19319`)
+## Release: 2026-12-16 09:42:00 (Dev Commit: `acd19319`)
 
 ### 🚀 Letzte Änderungen aus dem Entwicklungs-Repository:
 * docs: update README.md to reflect current implementation (acd19319 - 2026-12-16)
