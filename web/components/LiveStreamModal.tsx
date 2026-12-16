@@ -35,6 +35,7 @@ export default function LiveStreamModal({
   // Settings & Modes
   const [streamMode, setStreamMode] = useState<'multi_cam' | 'stitched'>('multi_cam');
   const [selectedCam, setSelectedCam] = useState<'cam1' | 'cam2'>('cam1');
+  const [bufferSeconds, setBufferSeconds] = useState<number>(10);
   const [streams, setStreams] = useState<any>({});
   const [activeCamIngestTab, setActiveCamIngestTab] = useState<'cam1' | 'cam2'>('cam1');
   const [streamClientTab, setStreamClientTab] = useState<'dji' | 'obs'>('dji');
@@ -56,6 +57,7 @@ export default function LiveStreamModal({
       api.get('/public/livestream').then((res) => {
         if (res.data) {
           if (res.data.mode) setStreamMode(res.data.mode);
+          if (res.data.buffer_seconds) setBufferSeconds(Number(res.data.buffer_seconds) || 10);
           if (res.data.streams) setStreams(res.data.streams);
         }
       }).catch(() => {});
@@ -86,12 +88,211 @@ export default function LiveStreamModal({
     if (!videoElement) return;
 
     let retryTimeout: NodeJS.Timeout | null = null;
+    let bufferMonitorInterval: NodeJS.Timeout | null = null;
+    let stallTimer: NodeJS.Timeout | null = null;
     let isSubscribed = true;
+    let networkErrorCount = 0;
+    let isHoldingBuffer = false;
+
+    const minResumeCushion = Math.max(8, Math.round(bufferSeconds * 0.85));
+
+    const bridgeBufferMicroGaps = () => {
+      if (!videoElement || !videoElement.buffered || videoElement.buffered.length === 0) return;
+      const ct = videoElement.currentTime;
+      const firstStart = videoElement.buffered.start(0);
+      if (ct < firstStart - 0.1) {
+        videoElement.currentTime = firstStart + 0.05;
+        return;
+      }
+      if (videoElement.buffered.length > 1) {
+        for (let i = 0; i < videoElement.buffered.length - 1; i++) {
+          const endCur = videoElement.buffered.end(i);
+          const startNext = videoElement.buffered.start(i + 1);
+          if (ct >= endCur - 0.15 && ct <= startNext && startNext - endCur < 2.5) {
+            videoElement.currentTime = startNext + 0.05;
+            break;
+          }
+        }
+      }
+    };
+
+    const getBufferedAheadSec = (): number => {
+      if (!videoElement || !videoElement.buffered || videoElement.buffered.length === 0) return 0;
+      const ct = videoElement.currentTime;
+      const len = videoElement.buffered.length;
+      const lastEnd = videoElement.buffered.end(len - 1);
+      const firstStart = videoElement.buffered.start(0);
+      if (ct < firstStart - 0.5) {
+        return Math.max(0, lastEnd - firstStart);
+      }
+      return Math.max(0, lastEnd - ct);
+    };
+
+    const resumePlayback = () => {
+      if (!isSubscribed) return;
+      isHoldingBuffer = false;
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+      bridgeBufferMicroGaps();
+      videoElement.playbackRate = 1.0;
+      if (videoElement.paused) {
+        videoElement.play().catch(() => {});
+      }
+    };
+
+    const startBufferHold = () => {
+      if (!isSubscribed) return;
+      bridgeBufferMicroGaps();
+      if (getBufferedAheadSec() >= minResumeCushion) {
+        resumePlayback();
+        return;
+      }
+      isHoldingBuffer = true;
+      videoElement.playbackRate = 1.0;
+      if (!videoElement.paused) {
+        videoElement.pause();
+      }
+      if (hlsRef.current) {
+        hlsRef.current.startLoad();
+      }
+    };
+
+    const checkAndResumeIfBuffered = () => {
+      if (!isSubscribed) return;
+      bridgeBufferMicroGaps();
+      const ahead = getBufferedAheadSec();
+      if (videoElement.playbackRate !== 1.0) {
+        videoElement.playbackRate = 1.0;
+      }
+      if (isHoldingBuffer) {
+        if (ahead >= minResumeCushion) {
+          resumePlayback();
+        }
+        return;
+      }
+      if (!videoElement.paused && ahead < 0.5) {
+        startBufferHold();
+      }
+    };
+
+    const onWaiting = () => {
+      if (!isSubscribed) return;
+      bridgeBufferMicroGaps();
+      if (getBufferedAheadSec() < 0.8) {
+        startBufferHold();
+      }
+    };
+
+    videoElement.addEventListener('waiting', onWaiting);
+    videoElement.addEventListener('timeupdate', checkAndResumeIfBuffered);
+    bufferMonitorInterval = setInterval(checkAndResumeIfBuffered, 250);
 
     const checkAndLoadStream = () => {
       if (!isSubscribed) return;
 
-      if (videoElement.canPlayType('application/vnd.apple.mpegurl')) {
+      if (Hls.isSupported()) {
+        if (hlsRef.current) {
+          hlsRef.current.destroy();
+          hlsRef.current = null;
+        }
+
+        const hls = new Hls({
+          lowLatencyMode: false,
+          liveSyncDuration: bufferSeconds,
+          liveMaxLatencyDuration: 120,
+          maxLiveSyncPlaybackRate: 1.0,
+          maxBufferLength: 120,
+          maxMaxBufferLength: 180,
+          backBufferLength: 60,
+          liveBackBufferLength: 60,
+          maxBufferHole: 1.5,
+          maxFragLookUpTolerance: 0.5,
+          highBufferWatchdogPeriod: 1,
+          nudgeOffset: 0.2,
+          nudgeMaxRetry: 15,
+          manifestLoadingTimeOut: 8000,
+          manifestLoadingMaxRetry: 6,
+          manifestLoadingRetryDelay: 1000,
+          levelLoadingTimeOut: 8000,
+          levelLoadingMaxRetry: 6,
+          levelLoadingRetryDelay: 1000,
+          fragLoadingTimeOut: 10000,
+          fragLoadingMaxRetry: 6,
+          fragLoadingRetryDelay: 1000,
+        });
+        hlsRef.current = hls;
+
+        const sc = (hls as any).streamController;
+        if (sc && typeof sc.getFwdBufferInfoAtPos === 'function') {
+          sc.getFwdBufferInfo = function (bufferable: any, type: any) {
+            const pos = this.getLoadPosition();
+            if (!Number.isFinite(pos)) return null;
+            return this.getFwdBufferInfoAtPos(bufferable, pos, type, this.config.maxBufferHole);
+          };
+        }
+
+        hls.loadSource(effectiveStreamUrl);
+        hls.attachMedia(videoElement);
+
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (!isSubscribed) return;
+          networkErrorCount = 0;
+          setIsLive(true);
+          videoElement.muted = true;
+          videoElement.playbackRate = 1.0;
+          startBufferHold();
+        });
+
+        hls.on(Hls.Events.FRAG_BUFFERED, () => {
+          checkAndResumeIfBuffered();
+        });
+
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (!isSubscribed) return;
+          if (!data.fatal) {
+            if (
+              data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+              data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL
+            ) {
+              if (getBufferedAheadSec() < 0.8) {
+                startBufferHold();
+              } else {
+                resumePlayback();
+              }
+            }
+            return;
+          }
+
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            hls.recoverMediaError();
+            return;
+          }
+
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkErrorCount < 3) {
+            networkErrorCount += 1;
+            setTimeout(() => {
+              if (isSubscribed && hlsRef.current) {
+                hlsRef.current.startLoad();
+              }
+            }, 1200);
+            return;
+          }
+
+          setIsLive(false);
+          if (hlsRef.current) {
+            hlsRef.current.destroy();
+            hlsRef.current = null;
+          }
+          if (retryTimeout) clearTimeout(retryTimeout);
+          retryTimeout = setTimeout(() => {
+            if (isSubscribed && isOpen) {
+              checkAndLoadStream();
+            }
+          }, 3000);
+        });
+      } else if (videoElement.canPlayType('application/vnd.apple.mpegurl')) {
         videoElement.src = effectiveStreamUrl;
         videoElement.muted = true;
         videoElement.play().then(() => {
@@ -103,49 +304,6 @@ export default function LiveStreamModal({
             retryTimeout = setTimeout(checkAndLoadStream, 3000);
           }
         });
-      } else if (Hls.isSupported()) {
-        if (hlsRef.current) {
-          hlsRef.current.destroy();
-          hlsRef.current = null;
-        }
-
-        const hls = new Hls({
-          manifestLoadingTimeOut: 4000,
-          manifestLoadingMaxRetry: 2,
-          levelLoadingMaxRetry: 2,
-          lowLatencyMode: true,
-          backBufferLength: 30,
-        });
-        hlsRef.current = hls;
-
-        hls.loadSource(effectiveStreamUrl);
-        hls.attachMedia(videoElement);
-
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (!isSubscribed) return;
-          setIsLive(true);
-          videoElement.muted = true;
-          videoElement.play().catch((err) => {
-            console.warn("Autoplay notice:", err);
-          });
-        });
-
-        hls.on(Hls.Events.ERROR, (_, data) => {
-          if (!isSubscribed) return;
-          if (data.fatal) {
-            setIsLive(false);
-            if (hlsRef.current) {
-              hlsRef.current.destroy();
-              hlsRef.current = null;
-            }
-            if (retryTimeout) clearTimeout(retryTimeout);
-            retryTimeout = setTimeout(() => {
-              if (isSubscribed && isOpen) {
-                checkAndLoadStream();
-              }
-            }, 3000);
-          }
-        });
       }
     };
 
@@ -153,13 +311,19 @@ export default function LiveStreamModal({
 
     return () => {
       isSubscribed = false;
+      isHoldingBuffer = false;
+      videoElement.playbackRate = 1.0;
+      videoElement.removeEventListener('waiting', onWaiting);
+      videoElement.removeEventListener('timeupdate', checkAndResumeIfBuffered);
       if (retryTimeout) clearTimeout(retryTimeout);
+      if (bufferMonitorInterval) clearInterval(bufferMonitorInterval);
+      if (stallTimer) clearTimeout(stallTimer);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
     };
-  }, [isOpen, effectiveStreamUrl]);
+  }, [isOpen, effectiveStreamUrl, bufferSeconds]);
 
   const copyToClipboard = (text: string, key: string) => {
     navigator.clipboard.writeText(text);

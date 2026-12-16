@@ -123,11 +123,11 @@ const PlayerControls = ({
   const progressPercent = duration > 0 ? (displayTime / duration) * 100 : 0;
 
   return (
-    <div className={`absolute bottom-0 left-0 right-0 p-4 md:p-6 lg:p-8 pb-12 md:pb-6 bg-gradient-to-t from-black/95 via-black/50 to-transparent transition-all duration-300 z-30 ${showControls || !isPlaying ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`}>
-       {/* Seekbar Container */}
+    <div className={`absolute bottom-0 left-0 right-0 p-3 sm:p-4 md:p-6 lg:p-8 pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-6 bg-gradient-to-t from-black/95 via-black/60 to-transparent transition-all duration-300 z-30 ${showControls || !isPlaying ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`}>
+       {/* Seekbar Container (expanded touch hit area via pseudo-element) */}
        <div
         ref={seekbarRef}
-        className="relative h-2 hover:h-3.5 bg-white/20 hover:bg-white/30 rounded-full mb-6 cursor-pointer group/seek transition-all select-none touch-none"
+        className="relative h-2.5 sm:h-2 hover:h-3.5 bg-white/20 hover:bg-white/30 rounded-full mb-4 sm:mb-6 cursor-pointer group/seek transition-all select-none touch-none before:content-[''] before:absolute before:-inset-y-4 before:inset-x-0"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -218,18 +218,19 @@ const PlayerControls = ({
                  onMouseLeave={() => setHoveredMarkerId(null)}
                  onClick={(e) => {
                    e.stopPropagation();
+                   setHoveredMarkerId(markerId);
                    if (videoRef.current) {
                      videoRef.current.currentTime = Math.max(0, timeSec - 4);
                    }
                  }}
                >
-                 <div className={`w-3.5 h-3.5 ${dotColor} rounded-full flex items-center justify-center text-[8px] font-black text-black border border-white/40 transition-transform group-hover/marker:scale-150`}>
+                 <div className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${dotColor} rounded-full flex items-center justify-center text-[8px] font-black text-black border border-white/40 transition-transform group-hover/marker:scale-150`}>
                    {icon || ''}
                  </div>
 
                  {/* Elevated Marker Tooltip with Badge, Time and Caret */}
                  <div
-                   className={`opacity-0 group-hover/marker:opacity-100 transition-all duration-150 absolute bottom-7 bg-zinc-950/95 border border-zinc-700/80 backdrop-blur-md text-[11px] text-white font-bold px-2.5 py-1.5 rounded-lg shadow-2xl whitespace-nowrap pointer-events-none z-50 flex items-center gap-2 ${getTooltipTranslate(leftPercent)}`}
+                   className={`${isHovered ? 'opacity-100' : 'opacity-0 group-hover/marker:opacity-100'} transition-all duration-150 absolute bottom-7 bg-zinc-950/95 border border-zinc-700/80 backdrop-blur-md text-[11px] text-white font-bold px-2.5 py-1.5 rounded-lg shadow-2xl whitespace-nowrap pointer-events-none z-50 flex items-center gap-2 ${getTooltipTranslate(leftPercent)}`}
                  >
                    {icon && <span className="text-xs">{icon}</span>}
                    <span className="text-zinc-100 font-semibold">{label}</span>
@@ -243,51 +244,84 @@ const PlayerControls = ({
         </div>
       </div>
 
-      <div className="flex items-center justify-between px-2">
-        <div className="flex items-center gap-3 sm:gap-4 md:gap-6 lg:gap-8">
+      {/* Mobile Timestamp Row */}
+      <div className="flex sm:hidden items-center justify-between px-1 mb-1.5 text-[11px] font-bold tracking-wider tabular-nums">
+        <span className="text-white">{formatTime(currentTime)}</span>
+        <span className="text-zinc-400">{formatTime(duration)}</span>
+      </div>
+
+      <div className="flex items-center justify-between px-0.5 sm:px-2 gap-1">
+        <div className="flex items-center gap-0.5 sm:gap-3 md:gap-4 lg:gap-5">
+          {/* 10 Sekunden zurück */}
           <button 
             onClick={() => handleSkip(-10)} 
-            className="active:scale-90 text-zinc-300 hover:text-white md:p-2 rounded-full transition-all flex items-center justify-center relative group/btn"
+            className="active:scale-90 text-zinc-400 hover:text-white min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] p-1.5 md:p-2 rounded-full transition-all flex items-center justify-center relative group/btn"
             title="10 Sekunden zurück"
           >
-            <RotateCcw className="w-6 h-6 md:w-5 md:h-5" />
-            <span className="absolute -bottom-1 text-[9px] font-bold">10</span>
+            <RotateCcw className="w-5 h-5" />
+            <span className="absolute bottom-0.5 text-[8px] md:text-[9px] font-bold">10</span>
           </button>
 
-          <button onClick={handlePlayPause} className="active:scale-90 md:hover:bg-white/10 md:p-2 rounded-full transition-all">
-            {isPlaying ? <Pause className="w-8 h-8 md:w-7 md:h-7 fill-white text-white" /> : <Play className="w-8 h-8 md:w-7 md:h-7 fill-white text-white" />}
+          {/* 1 Sekunde zurück */}
+          <button 
+            onClick={() => handleSkip(-1)} 
+            className="active:scale-90 text-amber-400/90 hover:text-amber-300 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] p-1.5 md:p-2 rounded-full transition-all flex items-center justify-center relative group/btn"
+            title="1 Sekunde zurück"
+          >
+            <RotateCcw className="w-5 h-5" />
+            <span className="absolute bottom-0.5 text-[8px] md:text-[9px] font-bold text-amber-400">1</span>
           </button>
 
+          {/* Play / Pause */}
+          <button 
+            onClick={handlePlayPause} 
+            className="active:scale-90 hover:bg-white/10 min-h-[44px] min-w-[44px] p-2 rounded-full transition-all flex items-center justify-center"
+            title={isPlaying ? "Pause" : "Abspielen"}
+          >
+            {isPlaying ? <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-white text-white" /> : <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-white text-white" />}
+          </button>
+
+          {/* 1 Sekunde vor */}
+          <button 
+            onClick={() => handleSkip(1)} 
+            className="active:scale-90 text-amber-400/90 hover:text-amber-300 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] p-1.5 md:p-2 rounded-full transition-all flex items-center justify-center relative group/btn"
+            title="1 Sekunde vor"
+          >
+            <RotateCw className="w-5 h-5" />
+            <span className="absolute bottom-0.5 text-[8px] md:text-[9px] font-bold text-amber-400">1</span>
+          </button>
+
+          {/* 10 Sekunden vor */}
           <button 
             onClick={() => handleSkip(10)} 
-            className="active:scale-90 text-zinc-300 hover:text-white md:p-2 rounded-full transition-all flex items-center justify-center relative group/btn"
+            className="active:scale-90 text-zinc-400 hover:text-white min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] p-1.5 md:p-2 rounded-full transition-all flex items-center justify-center relative group/btn"
             title="10 Sekunden vor"
           >
-            <RotateCw className="w-6 h-6 md:w-5 md:h-5" />
-            <span className="absolute -bottom-1 text-[9px] font-bold">10</span>
+            <RotateCw className="w-5 h-5" />
+            <span className="absolute bottom-0.5 text-[8px] md:text-[9px] font-bold">10</span>
           </button>
 
-          <div className="text-[13px] font-bold tracking-wider tabular-nums flex items-center gap-2 ml-2">
+          <div className="hidden sm:flex text-[13px] font-bold tracking-wider tabular-nums items-center gap-2 ml-2">
             <span className="text-white">{formatTime(currentTime)}</span>
             <span className="opacity-20">/</span>
             <span className="text-zinc-400">{formatTime(duration)}</span>
           </div>
         </div>
-        <div className="flex items-center gap-6 lg:gap-8">
+        <div className="flex items-center gap-0.5 sm:gap-4 lg:gap-8">
           {qualities.length > 0 && (
             <button 
               onClick={() => setShowQualityMenu(!showQualityMenu)} 
-              className={`active:scale-90 md:p-2 rounded-full transition-all relative ${showQualityMenu ? 'text-blue-400 bg-blue-400/10' : 'text-white md:text-zinc-400 md:hover:text-white md:hover:bg-white/5'}`}
+              className={`active:scale-90 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] p-2 rounded-full transition-all relative flex items-center justify-center ${showQualityMenu ? 'text-blue-400 bg-blue-400/10' : 'text-white md:text-zinc-400 md:hover:text-white md:hover:bg-white/5'}`}
               title="Qualität ändern"
             >
-              <Settings className="w-7 h-7 md:w-6 md:h-6" />
+              <Settings className="w-5 h-5 sm:w-6 sm:h-6" />
             </button>
           )}
-          <button onClick={() => setIsMuted(!isMuted)} className={`active:scale-90 md:p-2 rounded-full transition-all ${isMuted ? 'text-red-400 bg-red-400/10' : 'text-white md:text-zinc-400 md:hover:text-white md:hover:bg-white/5'}`}>
-            {isMuted ? <VolumeX className="w-7 h-7 md:w-6 md:h-6" /> : <Volume2 className="w-7 h-7 md:w-6 md:h-6" />}
+          <button onClick={() => setIsMuted(!isMuted)} className={`active:scale-90 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] p-2 rounded-full transition-all flex items-center justify-center ${isMuted ? 'text-red-400 bg-red-400/10' : 'text-white md:text-zinc-400 md:hover:text-white md:hover:bg-white/5'}`}>
+            {isMuted ? <VolumeX className="w-5 h-5 sm:w-6 sm:h-6" /> : <Volume2 className="w-5 h-5 sm:w-6 sm:h-6" />}
           </button>
-          <button onClick={toggleFullscreen} className="active:scale-90 md:text-zinc-400 md:hover:text-white md:p-2 md:hover:bg-white/5 rounded-full transition-all">
-            <Maximize2 className="w-7 h-7 md:w-6 md:h-6" />
+          <button onClick={toggleFullscreen} className="active:scale-90 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] p-2 md:text-zinc-400 md:hover:text-white md:hover:bg-white/5 rounded-full transition-all flex items-center justify-center">
+            <Maximize2 className="w-5 h-5 sm:w-6 sm:h-6" />
           </button>
         </div>
       </div>

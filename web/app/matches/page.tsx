@@ -13,7 +13,6 @@ import MatchCard from '@/components/MatchCard';
 import MatchListItem from '@/components/MatchListItem';
 import PageHeader from '@/components/PageHeader';
 import AlertDialog from '@/components/AlertDialog';
-import LiveStreamModal from '@/components/LiveStreamModal';
 import { useMatches } from '@/hooks/useMatches';
 import MatchDetailContent from './MatchDetailContent';
 
@@ -142,8 +141,6 @@ function MatchesListView() {
     return "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6";
   };
 
-  const [isLiveStreamModalOpen, setIsLiveStreamModalOpen] = useState(false);
-
   return (
     <div className="relative flex flex-col min-h-screen bg-gray-50 dark:bg-zinc-950 text-gray-900 dark:text-white font-sans">
       <Navbar />
@@ -153,18 +150,6 @@ function MatchesListView() {
             <PageHeader
               title="Analyse & Spiele"
               subtitle="ÜBERSICHT ALLER SPIELE & ANALYSEN"
-              rightElement={
-                <button
-                  onClick={() => setIsLiveStreamModalOpen(true)}
-                  className="flex items-center gap-2 rounded-xl bg-red-500/10 border border-red-500/20 px-4 py-2 text-xs font-bold uppercase tracking-wider text-red-500 dark:text-red-400 hover:bg-red-500/20 transition-all active:scale-95 shadow-sm"
-                >
-                  <span className="relative flex h-2.5 w-2.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500"></span>
-                  </span>
-                  <span>Livestream</span>
-                </button>
-              }
             />
 
             <FilterBar
@@ -277,11 +262,6 @@ function MatchesListView() {
           message={alertConfig.message}
           type={alertConfig.type}
           onClose={() => setAlertConfig(prev => ({ ...prev, isOpen: false }))}
-        />
-
-        <LiveStreamModal
-          isOpen={isLiveStreamModalOpen}
-          onClose={() => setIsLiveStreamModalOpen(false)}
         />
       </main>
     </div>

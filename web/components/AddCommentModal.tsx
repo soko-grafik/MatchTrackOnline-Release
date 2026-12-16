@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
-import { X, Send, User as UserIcon } from 'lucide-react';
+import { X, Send, User as UserIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { EVENT_CATEGORIES } from '@/lib/eventCategories';
 
 interface AddCommentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (comment: string, category?: string, taggedPlayerIds?: string[]) => void;
+  onSave: (comment: string, category?: string, taggedPlayerIds?: string[], finalTimeMs?: number) => void;
   timeMs: number;
   initialText?: string;
   initialCategory?: string;
@@ -15,6 +15,7 @@ interface AddCommentModalProps {
   headingLabel?: string;
   placeholder?: string;
   players?: any[];
+  onTimeChange?: (newTimeMs: number) => void;
 }
 
 export default function AddCommentModal({
@@ -23,9 +24,11 @@ export default function AddCommentModal({
   headingLabel = "Moment markieren",
   placeholder = "Beschreibe, was hier passiert... (Tippe @ für Spieler)",
   players = [],
+  onTimeChange,
 }: AddCommentModalProps) {
   const [comment, setComment] = useState('');
   const [category, setCategory] = useState<string | undefined>(undefined);
+  const [currentTimeMs, setCurrentTimeMs] = useState(timeMs);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionCursorIdx, setMentionCursorIdx] = useState(-1);
   const [activeMentionIndex, setActiveMentionIndex] = useState(0);
@@ -36,8 +39,9 @@ export default function AddCommentModal({
       setComment(initialText);
       setCategory(initialCategory);
       setMentionQuery(null);
+      setCurrentTimeMs(timeMs);
     }
-  }, [isOpen, initialText, initialCategory]);
+  }, [isOpen, initialText, initialCategory, timeMs]);
 
   if (!isOpen) return null;
 
@@ -46,6 +50,12 @@ export default function AddCommentModal({
     const min = Math.floor(totalSeconds / 60);
     const sec = Math.floor(totalSeconds % 60);
     return `${min}:${sec.toString().padStart(2, '0')}`;
+  };
+
+  const handleAdjustTime = (deltaMs: number) => {
+    const nextTime = Math.max(0, currentTimeMs + deltaMs);
+    setCurrentTimeMs(nextTime);
+    onTimeChange?.(nextTime);
   };
 
   const filteredPlayers = mentionQuery !== null
@@ -62,7 +72,7 @@ export default function AddCommentModal({
         .filter(p => comment.includes(`@${p.first_name} ${p.last_name}`))
         .map(p => p.id);
         
-      onSave(comment, category, taggedPlayerIds);
+      onSave(comment, category, taggedPlayerIds, currentTimeMs);
     }
   };
   
@@ -137,11 +147,57 @@ export default function AddCommentModal({
       <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden flex flex-col">
         
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-zinc-800 p-4 shrink-0">
-          <h2 className="text-lg font-bold text-white">{headingLabel} bei {formatTime(timeMs)}</h2>
+        <div className="flex items-center justify-between border-b border-zinc-800 p-4 shrink-0 gap-2">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-white whitespace-nowrap">
+              {headingLabel} bei
+            </h2>
+
+            {/* Feineinstellung der Zeit (Sekundenweise) */}
+            <div className="inline-flex items-center gap-0.5 sm:gap-1 bg-zinc-900 border border-zinc-700/80 rounded-lg p-0.5 shadow-inner">
+              <button
+                type="button"
+                onClick={() => handleAdjustTime(-5000)}
+                title="5 Sekunden zurück"
+                className="hidden sm:inline-flex px-1.5 py-0.5 text-[11px] font-bold text-zinc-400 hover:text-white hover:bg-zinc-800 rounded transition-colors active:scale-95"
+              >
+                -5s
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustTime(-1000)}
+                title="1 Sekunde zurück"
+                className="inline-flex items-center gap-0.5 px-2 py-0.5 text-xs font-bold text-amber-400/90 hover:text-amber-300 hover:bg-zinc-800 rounded transition-colors active:scale-95"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                1s
+              </button>
+              <span className="font-mono text-sm font-black text-amber-400 px-2 py-0.5 bg-amber-500/10 rounded border border-amber-500/20 tabular-nums select-none">
+                {formatTime(currentTimeMs)}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleAdjustTime(1000)}
+                title="1 Sekunde vor"
+                className="inline-flex items-center gap-0.5 px-2 py-0.5 text-xs font-bold text-amber-400/90 hover:text-amber-300 hover:bg-zinc-800 rounded transition-colors active:scale-95"
+              >
+                1s
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustTime(5000)}
+                title="5 Sekunden vor"
+                className="hidden sm:inline-flex px-1.5 py-0.5 text-[11px] font-bold text-zinc-400 hover:text-white hover:bg-zinc-800 rounded transition-colors active:scale-95"
+              >
+                +5s
+              </button>
+            </div>
+          </div>
+
           <button
             onClick={onClose}
-            className="rounded-full p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white transition-colors"
+            className="rounded-full p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white transition-colors shrink-0 ml-auto"
           >
             <X className="h-5 w-5" />
           </button>

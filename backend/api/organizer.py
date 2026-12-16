@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, File, UploadFile
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from pydantic import BaseModel
 from datetime import datetime, timedelta
 
 from db.session import get_db
-from models import CalendarEvent, PushSubscription, TrainingSession, Team, User, UserRole, Player, PlayerAttendance, SchoolHoliday
+from models import CalendarEvent, PushSubscription, TrainingSession, Team, User, UserRole, Player, PlayerAttendance, SchoolHoliday, SystemSettings
 from api.dependencies import get_current_user, require_trainer
 from services.fussball_de_service import fetch_and_parse_fussball_de_team_matches
 from services.ics_parser_service import parse_school_holidays_from_ics
@@ -17,7 +17,7 @@ router = APIRouter()
 
 class CalendarEventCreate(BaseModel):
     title: str
-    event_type: str = "TRAINING"  # MATCH, TRAINING, MEETING, EVENT, EDUCATION, CLUB_EVENT, COACH_MEETING
+    event_type: str = "TRAINING"  # MATCH, TRAINING, INDOOR_TRAINING, TOURNAMENT, MEETING, EVENT, EDUCATION, CLUB_EVENT, COACH_MEETING
     start_time: datetime
     end_time: datetime
     location: Optional[str] = None
@@ -29,6 +29,8 @@ class CalendarEventCreate(BaseModel):
     notify_attendees: bool = True  # Push & E-Mail Benachrichtigung an eingeladene Teilnehmer
     training_session_id: Optional[int] = None
     reminder_minutes: Optional[int] = 30
+    weather_warning_sent_at: Optional[datetime] = None
+    weather_cached_data: Optional[Dict[str, Any]] = None
     notes: Optional[str] = None
     external_url: Optional[str] = None
     repeat_weekly: bool = False
@@ -66,10 +68,13 @@ class CalendarEventResponse(BaseModel):
     training_session_id: Optional[int]
     training_session: Optional[SessionResponse] = None
     reminder_minutes: Optional[int] = 30
+    weather_warning_sent_at: Optional[datetime] = None
+    weather_cached_data: Optional[Dict[str, Any]] = None
     notes: Optional[str]
     external_url: Optional[str] = None
     created_by_user_id: Optional[str]
     created_at: datetime
+    attendance_count: int = 0
 
     class Config:
         orm_mode = True
@@ -110,6 +115,9 @@ class EventPlayerAttendanceInfo(BaseModel):
     status: Optional[str] = None  # PRESENT, ABSENT, EXCUSED or None
     absence_reason: Optional[str] = None
     notes: Optional[str] = None
+    type_attended: Optional[int] = None
+    type_total: Optional[int] = None
+    type_stats: Optional[Dict[str, Dict[str, int]]] = None
     updated_at: Optional[datetime] = None
 
 class EventAttendanceOverviewResponse(BaseModel):
@@ -276,7 +284,22 @@ def get_events(
     if event_type:
         query = query.filter(CalendarEvent.event_type == event_type)
 
-    return query.order_by(CalendarEvent.start_time.asc()).all()
+    events = query.order_by(CalendarEvent.start_time.asc()).all()
+
+    if events:
+        from sqlalchemy import func
+        ev_ids = [ev.id for ev in events]
+        att_rows = (
+            db.query(PlayerAttendance.event_id, func.count(PlayerAttendance.id))
+            .filter(PlayerAttendance.event_id.in_(ev_ids))
+            .group_by(PlayerAttendance.event_id)
+            .all()
+        )
+        att_counts = {ev_id: cnt for ev_id, cnt in att_rows}
+        for ev in events:
+            ev.attendance_count = att_counts.get(ev.id, 0)
+
+    return events
 
 
 @router.post("/events", response_model=List[CalendarEventResponse])
@@ -704,6 +727,40 @@ def get_event_attendance(
     existing_att_records = db.query(PlayerAttendance).filter(PlayerAttendance.event_id == event_id).all()
     att_by_player_id = {att.player_id: att for att in existing_att_records}
 
+    # Load system settings for global attendance_start_date (Stichtag, min. 20.11.2026)
+    min_attendance_date = datetime(2026, 11, 20, 0, 0, 0)
+    sys_settings = db.query(SystemSettings).first()
+    configured_start_date = sys_settings.attendance_start_date if sys_settings else None
+    global_start_date = max(configured_start_date, min_attendance_date) if configured_start_date else min_attendance_date
+
+    # Pre-calculate type total events and player attendances of this type
+    sport_types = ["TRAINING", "INDOOR_TRAINING", "MATCH", "TOURNAMENT"]
+    type_totals = {}
+    for stype in sport_types:
+        q = db.query(CalendarEvent).filter(CalendarEvent.event_type == stype)
+        if global_start_date:
+            q = q.filter(CalendarEvent.start_time >= global_start_date)
+        if assigned_team_ids:
+            q = q.filter(
+                (CalendarEvent.teams.any(Team.id.in_(assigned_team_ids))) | (CalendarEvent.team_id.in_(assigned_team_ids))
+            )
+        type_totals[stype] = q.count()
+
+    p_ids = [p.id for p in players]
+    p_type_attended = {stype: {} for stype in sport_types}
+    if p_ids:
+        att_query = db.query(PlayerAttendance.player_id, PlayerAttendance.event_type).filter(
+            PlayerAttendance.player_id.in_(p_ids),
+            PlayerAttendance.event_type.in_(sport_types),
+            PlayerAttendance.status == "PRESENT"
+        )
+        if global_start_date:
+            att_query = att_query.filter(PlayerAttendance.event_date >= global_start_date)
+        rows = att_query.all()
+        for pid, etype in rows:
+            if etype in p_type_attended:
+                p_type_attended[etype][pid] = p_type_attended[etype].get(pid, 0) + 1
+
     player_infos = []
     present_cnt = 0
     absent_cnt = 0
@@ -719,6 +776,17 @@ def get_event_attendance(
         elif st == "EXCUSED":
             excused_cnt += 1
 
+        p_stats = {
+            stype: {
+                "attended": p_type_attended[stype].get(p.id, 0),
+                "total": type_totals.get(stype, 0)
+            }
+            for stype in sport_types
+        }
+        current_etype = event_obj.event_type or "TRAINING"
+        cur_attended = p_stats.get(current_etype, {}).get("attended", 0)
+        cur_total = p_stats.get(current_etype, {}).get("total", type_totals.get(current_etype, 0))
+
         player_infos.append(EventPlayerAttendanceInfo(
             player_id=p.id,
             first_name=p.first_name,
@@ -729,6 +797,9 @@ def get_event_attendance(
             status=st,
             absence_reason=att.absence_reason if att else None,
             notes=att.notes if att else None,
+            type_attended=cur_attended,
+            type_total=cur_total,
+            type_stats=p_stats,
             updated_at=att.created_at if att else None
         ))
 

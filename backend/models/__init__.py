@@ -6,6 +6,6 @@ from .models import (
     SchoolHoliday, PlayerAttendance, PlayerEvaluation,
     UserTacticsPreference, TacticsBoard, TacticsFormationPreset,
     VideoStitchJob, UserActivityLog, UserActivityType, SystemLog, LivestreamRecording,
-    ApiKey
+    ApiKey, LivestreamSponsor
 )
 

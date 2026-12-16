@@ -66,10 +66,10 @@ export default function AdminUsersPage() {
   const [editingUserPerms, setEditingUserPerms] = useState<User | null>(null);
   const [permState, setPermState] = useState<Record<string, boolean>>({
     ORGANIZER: true,
-    TACTICS: true,
     PLAYERS: true,
     MATCHES: true,
     TRAINING: true,
+    UPLOAD: false,
     AI: true,
   });
   const [savingPerms, setSavingPerms] = useState(false);
@@ -344,10 +344,10 @@ export default function AdminUsersPage() {
 
     setPermState({
       ORGANIZER: existing.ORGANIZER !== undefined ? existing.ORGANIZER : !isDefaultNo,
-      TACTICS: existing.TACTICS !== undefined ? existing.TACTICS : !isDefaultNo,
       PLAYERS: existing.PLAYERS !== undefined ? existing.PLAYERS : !isDefaultNo,
       MATCHES: existing.MATCHES !== undefined ? existing.MATCHES : true,
       TRAINING: existing.TRAINING !== undefined ? existing.TRAINING : !isDefaultNo,
+      UPLOAD: existing.UPLOAD !== undefined ? existing.UPLOAD : roleUpper === 'ADMIN',
       AI: existing.AI !== undefined ? existing.AI : true,
     });
   };
@@ -1518,10 +1518,10 @@ export default function AdminUsersPage() {
             <div className="space-y-3">
               {[
                 { id: 'ORGANIZER', label: 'Organizer', desc: 'Spielplan, Trainingskalender & Termine' },
-                { id: 'TACTICS', label: 'Digitale Taktiktafel', desc: 'Interaktive Taktik-Boards, Animationen & Vorlieben' },
                 { id: 'PLAYERS', label: 'Kader & Spieler', desc: 'Roster, Anwesenheit, Matrix & PDF-Berichte' },
                 { id: 'MATCHES', label: 'Analyse & Spiele', desc: 'Video-Player, Event-Tagging & Heatmaps' },
                 { id: 'TRAINING', label: 'Trainingsplan & Übungen', desc: 'Übungsdatenbank & Einheiten' },
+                { id: 'UPLOAD', label: 'Video-Uploads erstellen', desc: 'Spiele & Videos über die Upload Engine hochladen' },
                 { id: 'AI', label: '🤖 KI-Sprachassistent & Foto-Scanner', desc: 'Spracheingabe, Noten-Erfassung & KI-Karten-Scanner' },
               ].map((mod) => (
 

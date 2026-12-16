@@ -129,7 +129,7 @@ export default function MatchCard({ match, user, onToggleSubscription, onEditReq
                 e.stopPropagation();
                 onToggleSubscription(e, match);
               }}
-              className={`rounded-md p-1.5 transition-colors ${
+              className={`rounded-lg p-2.5 sm:p-1.5 min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center transition-colors ${
                 match.is_subscribed 
                   ? 'bg-amber-500 text-white' 
                   : 'bg-zinc-900/60 text-zinc-400 hover:bg-zinc-800 hover:text-white'
@@ -140,7 +140,7 @@ export default function MatchCard({ match, user, onToggleSubscription, onEditReq
             </button>
           </div>
 
-          <div className="absolute right-3 top-3 z-30 flex items-center gap-1.5 opacity-100 sm:opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="absolute right-3 top-3 z-30 flex items-center gap-2 sm:gap-1.5 opacity-100 sm:opacity-0 transition-opacity group-hover:opacity-100">
             {isTrainerOrAdmin && (
               <button
                 onClick={(e) => {
@@ -148,7 +148,7 @@ export default function MatchCard({ match, user, onToggleSubscription, onEditReq
                   e.stopPropagation();
                   onEditRequest(e, match);
                 }}
-                className="rounded-md bg-white/80 dark:bg-zinc-900/60 p-1.5 text-gray-700 dark:text-zinc-300 hover:bg-primary hover:text-white transition-colors shadow-xs"
+                className="rounded-lg bg-white/85 dark:bg-zinc-900/75 p-2.5 sm:p-1.5 min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-gray-700 dark:text-zinc-300 hover:bg-primary hover:text-white transition-colors shadow-xs"
                 title="Match bearbeiten"
               >
                 <Edit2 className="h-4 w-4" />
@@ -161,7 +161,7 @@ export default function MatchCard({ match, user, onToggleSubscription, onEditReq
                   e.stopPropagation();
                   onDeleteRequest(e, match);
                 }}
-                className="rounded-md bg-white/80 dark:bg-zinc-900/60 p-1.5 text-gray-700 dark:text-zinc-300 hover:bg-red-600 hover:text-white transition-colors shadow-xs"
+                className="rounded-lg bg-white/85 dark:bg-zinc-900/75 p-2.5 sm:p-1.5 min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-gray-700 dark:text-zinc-300 hover:bg-red-600 hover:text-white transition-colors shadow-xs"
                 title="Spiel löschen"
               >
                 <Trash2 className="h-4 w-4" />

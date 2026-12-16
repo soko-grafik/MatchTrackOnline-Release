@@ -74,11 +74,17 @@ sed -i -E 's/^#?[[:space:]]*hlsAlwaysRemux:.*/hlsAlwaysRemux: yes/' /etc/mediamt
 # HLS Variant auf mpegts fuer 100% universelle Browser- & HLS.js Kompatibilitaet (.ts Segmente)
 sed -i -E 's/^#?[[:space:]]*hlsVariant:.*/hlsVariant: mpegts/' /etc/mediamtx.yml 2>/dev/null || true
 sed -i -E 's/^#?[[:space:]]*hlsSegmentDuration:.*/hlsSegmentDuration: 2s/' /etc/mediamtx.yml 2>/dev/null || true
-sed -i -E 's/^#?[[:space:]]*hlsSegmentCount:.*/hlsSegmentCount: 5/' /etc/mediamtx.yml 2>/dev/null || true
+sed -i -E 's/^#?[[:space:]]*hlsSegmentCount:.*/hlsSegmentCount: 30/' /etc/mediamtx.yml 2>/dev/null || true
 # HLS Allow Origin für Cross-Origin Browser-Zugriff
 sed -i -E 's/^#?[[:space:]]*hlsAllowOrigin:.*/hlsAllowOrigin: '\''*'\''/' /etc/mediamtx.yml 2>/dev/null || true
 # API fuer Statusabfragen aktivieren
 sed -i -E 's/^#?[[:space:]]*api:.*/api: yes/' /etc/mediamtx.yml 2>/dev/null || true
+# RTSP & SRT aktivieren sowie Netzwerk-Toleranz (Timeouts & Queue) fuer Mobilfunk erhoehen
+sed -i -E 's/^#?[[:space:]]*rtsp:.*/rtsp: yes/' /etc/mediamtx.yml 2>/dev/null || true
+sed -i -E 's/^#?[[:space:]]*srt:.*/srt: yes/' /etc/mediamtx.yml 2>/dev/null || true
+sed -i -E 's/^#?[[:space:]]*readTimeout:.*/readTimeout: 20s/' /etc/mediamtx.yml 2>/dev/null || true
+sed -i -E 's/^#?[[:space:]]*writeTimeout:.*/writeTimeout: 20s/' /etc/mediamtx.yml 2>/dev/null || true
+sed -i -E 's/^#?[[:space:]]*writeQueueSize:.*/writeQueueSize: 2048/' /etc/mediamtx.yml 2>/dev/null || true
 
 # 4. Systemd Service einrichten
 echo "🚀 [3/5] Richte Systemd Service ein..."
@@ -183,14 +189,20 @@ if command -v nginx >/dev/null 2>&1; then
     nginx -t 2>/dev/null && systemctl reload nginx 2>/dev/null && echo "✅ Nginx Konfiguration erfolgreich neu geladen." || echo "ℹ️ Nginx-Reload übersprungen oder manuell zu prüfen."
 fi
 
-# 6. Firewall Port 1935 freigeben
+# 6. Firewall Ports freigeben (RTMP 1935, RTSP 8554, SRT 8890)
 echo "🛡️  [5/5] Firewall prüfen..."
 if command -v ufw >/dev/null 2>&1; then
     ufw allow 1935/tcp comment "MatchTrack RTMP Live Stream" 2>/dev/null || true
-    echo "✅ Port 1935/tcp in UFW Firewall freigegeben."
+    ufw allow 8554/tcp comment "MatchTrack RTSP Live Stream TCP" 2>/dev/null || true
+    ufw allow 8554/udp comment "MatchTrack RTSP Live Stream UDP" 2>/dev/null || true
+    ufw allow 8890/udp comment "MatchTrack SRT Live Stream UDP" 2>/dev/null || true
+    echo "✅ Ports 1935 (RTMP), 8554 (RTSP) & 8890 (SRT) in UFW Firewall freigegeben."
 fi
 if command -v iptables >/dev/null 2>&1; then
     iptables -A INPUT -p tcp --dport 1935 -j ACCEPT 2>/dev/null || true
+    iptables -A INPUT -p tcp --dport 8554 -j ACCEPT 2>/dev/null || true
+    iptables -A INPUT -p udp --dport 8554 -j ACCEPT 2>/dev/null || true
+    iptables -A INPUT -p udp --dport 8890 -j ACCEPT 2>/dev/null || true
 fi
 
 PUBLIC_IP=$(curl -s --max-time 3 ifconfig.me 2>/dev/null || echo "matchtrack.de")

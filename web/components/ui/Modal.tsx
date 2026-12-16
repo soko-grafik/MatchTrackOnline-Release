@@ -48,7 +48,7 @@ export const Modal: React.FC<ModalProps> = ({
     lg: 'max-w-lg',
     xl: 'max-w-2xl',
     '2xl': 'max-w-4xl',
-    full: 'max-w-[96vw] h-[92vh]',
+    full: 'max-w-[96vw] h-[92dvh]',
   };
 
   return (
@@ -64,7 +64,7 @@ export const Modal: React.FC<ModalProps> = ({
     >
       <div
         className={cn(
-          'w-full max-h-[92vh] flex flex-col bg-white border border-gray-200 rounded-xl shadow-xl dark:bg-zinc-900 dark:border-zinc-800 overflow-hidden transform transition-all',
+          'w-full max-h-[92dvh] flex flex-col bg-white border border-gray-200 rounded-xl shadow-xl dark:bg-zinc-900 dark:border-zinc-800 overflow-hidden transform transition-all',
           sizeClasses[size],
           className
         )}
@@ -93,7 +93,7 @@ export const ModalHeader: React.FC<ModalHeaderProps> = ({ className, onClose, ch
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex justify-center items-center w-8 h-8 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="inline-flex justify-center items-center min-w-[44px] min-h-[44px] -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500"
           aria-label="Schließen"
         >
           <X className="w-4 h-4" />

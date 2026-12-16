@@ -200,7 +200,7 @@ export default function AIVoiceAssistant() {
       {/* Floating Trigger Button */}
       <button
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 z-[99] flex items-center gap-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-3.5 text-xs font-bold text-white shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 border border-emerald-400/30"
+        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 md:right-6 z-[99] flex items-center gap-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 px-3.5 py-3.5 md:px-4 text-xs font-bold text-white shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 border border-emerald-400/30 min-h-[48px] min-w-[48px] justify-center"
         title="MatchTrack KI-Sprachassistent öffnen"
       >
         <Sparkles className="h-4 w-4 animate-pulse text-amber-300" />
@@ -210,8 +210,8 @@ export default function AIVoiceAssistant() {
 
       {/* Assistant Modal */}
       {isOpen && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg rounded-3xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl space-y-6">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-md p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl border border-zinc-800 bg-zinc-950 p-4 sm:p-6 shadow-2xl space-y-5 sm:space-y-6">
             
             {/* Header */}
             <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
@@ -226,7 +226,8 @@ export default function AIVoiceAssistant() {
               </div>
               <button
                 onClick={() => { setIsOpen(false); setResult(null); setError(null); }}
-                className="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white transition-all"
+                className="flex items-center justify-center min-h-[44px] min-w-[44px] rounded-xl p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white transition-all"
+                aria-label="Schließen"
               >
                 <X className="h-5 w-5" />
               </button>

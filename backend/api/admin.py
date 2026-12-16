@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from fastapi.responses import Response
 
 from db.session import get_db, BASE_DIR, UPLOAD_DIR
-from models import User, UserRole, Match, VideoChunk, SystemSettings, HeatmapStatus, StitchingStatus, Team, MatchEvent, TacticsBoard, TrainingSession, PlayerEvaluation, UserActivityLog, SystemLog, LivestreamRecording, ApiKey
+from models import User, UserRole, Match, VideoChunk, SystemSettings, HeatmapStatus, StitchingStatus, Team, MatchEvent, TacticsBoard, TrainingSession, PlayerEvaluation, UserActivityLog, SystemLog, LivestreamRecording, ApiKey, LivestreamSponsor
 from pydantic import BaseModel
 from .dependencies import require_admin
 from core.security import get_password_hash
@@ -112,6 +112,27 @@ class SystemSettingsOut(BaseModel):
     legal_address: Optional[str] = ""
     legal_representative: Optional[str] = ""
     legal_register_info: Optional[str] = ""
+    weather_enabled: Optional[bool] = True
+    weather_location_name: Optional[str] = "Vereinsgelände"
+    weather_address: Optional[str] = ""
+    weather_city: Optional[str] = ""
+    weather_postal_code: Optional[str] = ""
+    weather_latitude: Optional[float] = 52.52
+    weather_longitude: Optional[float] = 13.41
+    weather_warning_enabled: Optional[bool] = True
+    weather_temp_threshold: Optional[float] = 5.0
+    weather_wind_threshold: Optional[float] = 50.0
+    weather_warn_rain: Optional[bool] = True
+    weather_warn_snow: Optional[bool] = True
+    weather_notify_push: Optional[bool] = True
+    weather_notify_email: Optional[bool] = True
+    weather_weekly_report_enabled: Optional[bool] = True
+    weather_weekly_report_time: Optional[str] = "07:00"
+    weather_weekly_report_recipients: Optional[str] = "trainers"
+    weather_weekly_report_sent_at: Optional[datetime] = None
+    attendance_start_date: Optional[datetime] = None
+    attendance_default_type: Optional[str] = "TRAINING"
+    attendance_slide_interval: Optional[int] = 2
 
     class Config:
         orm_mode = True
@@ -156,6 +177,26 @@ class SystemSettingsUpdate(BaseModel):
     legal_address: Optional[str] = None
     legal_representative: Optional[str] = None
     legal_register_info: Optional[str] = None
+    weather_enabled: Optional[bool] = None
+    weather_location_name: Optional[str] = None
+    weather_address: Optional[str] = None
+    weather_city: Optional[str] = None
+    weather_postal_code: Optional[str] = None
+    weather_latitude: Optional[float] = None
+    weather_longitude: Optional[float] = None
+    weather_warning_enabled: Optional[bool] = None
+    weather_temp_threshold: Optional[float] = None
+    weather_wind_threshold: Optional[float] = None
+    weather_warn_rain: Optional[bool] = None
+    weather_warn_snow: Optional[bool] = None
+    weather_notify_push: Optional[bool] = None
+    weather_notify_email: Optional[bool] = None
+    weather_weekly_report_enabled: Optional[bool] = None
+    weather_weekly_report_time: Optional[str] = None
+    weather_weekly_report_recipients: Optional[str] = None
+    attendance_start_date: Optional[datetime] = None
+    attendance_default_type: Optional[str] = None
+    attendance_slide_interval: Optional[int] = None
 
 from .dependencies import require_admin, require_viewer
 from services.cache_service import backend_cache
@@ -189,6 +230,8 @@ def get_settings(db: Session = Depends(get_db), current_user: User = Depends(req
         if settings.auto_stitching is None: settings.auto_stitching = False; changed = True
         if settings.show_push_test_button is None: settings.show_push_test_button = False; changed = True
         if settings.show_match_cleanup_button is None: settings.show_match_cleanup_button = False; changed = True
+        if getattr(settings, "attendance_default_type", None) is None: settings.attendance_default_type = "TRAINING"; changed = True
+        if getattr(settings, "attendance_slide_interval", None) is None: settings.attendance_slide_interval = 2; changed = True
 
         if changed:
             try:
@@ -274,6 +317,76 @@ def download_sql_backup(current_user: User = Depends(require_admin)):
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Fehler beim Erstellen des SQL-Dumps: {str(e)}")
+
+
+@router.get("/backup/scopes")
+def get_backup_scopes(current_user: User = Depends(require_admin)):
+    """Gibt alle verfügbaren Export-/Import-Module (Scopes) zurück."""
+    from services.backup_service import BACKUP_SCOPES
+    return [
+        {"key": k, "label": v["label"], "description": v["description"]}
+        for k, v in BACKUP_SCOPES.items()
+    ]
+
+
+@router.get("/backup/export")
+def export_full_backup(
+    scopes: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Exportiert ausgewählte Module (Datenbank + optional Uploads) als ZIP-Archiv."""
+    from services.backup_service import export_to_zip
+    try:
+        scope_list = [s.strip() for s in scopes.split(",") if s.strip()] if scopes else None
+        zip_bytes, filename = export_to_zip(db, scope_list)
+        return Response(
+            content=zip_bytes,
+            media_type="application/zip",
+            headers={"Content-Disposition": f"attachment; filename={filename}"},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Fehler beim Export: {str(e)}")
+
+
+@router.post("/backup/inspect")
+async def inspect_backup_archive(
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_admin),
+):
+    """Analysiert ein hochgeladenes Backup-ZIP und gibt enthaltene Module & Datensatz-Zahlen zurück."""
+    from services.backup_service import inspect_backup
+    try:
+        zip_bytes = await file.read()
+        return inspect_backup(zip_bytes)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Fehler beim Prüfen des Backups: {str(e)}")
+
+
+@router.post("/backup/import")
+async def import_full_backup(
+    file: UploadFile = File(...),
+    scopes: Optional[str] = Form(None),
+    confirm_overwrite: bool = Form(False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Importiert ausgewählte Module aus einem Backup-ZIP in die aktuelle Instanz."""
+    if not confirm_overwrite:
+        raise HTTPException(status_code=400, detail="Bitte bestätige das Überschreiben (confirm_overwrite=true).")
+    from services.backup_service import import_from_zip
+    try:
+        zip_bytes = await file.read()
+        scope_list = [s.strip() for s in scopes.split(",") if s.strip()] if scopes else None
+        return import_from_zip(db, zip_bytes, scope_list)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Fehler beim Import: {str(e)}")
 
 
 @router.post("/backup/trigger-ftp")
@@ -1856,15 +1969,27 @@ class AdminLivestreamSettings(BaseModel):
     is_protected: bool
     password: Optional[str] = None
     title: Optional[str] = "MatchTrack Livestream"
-    mode: Optional[str] = "multi_cam"
+    mode: Optional[str] = "camera"
+    youtube_url: Optional[str] = ""
     is_published: Optional[bool] = False
-    cam1_name: Optional[str] = "Kamera 1 (Links)"
+    cam1_name: Optional[str] = "Kamera 1 (Hauptkamera)"
     cam2_name: Optional[str] = "Kamera 2 (Rechts)"
-    stitch_delay: Optional[int] = 8
+    stitch_delay: Optional[int] = 20
     stitch_config: Optional[Dict[str, Any]] = None
     save_recording: Optional[bool] = True
     is_recording: Optional[bool] = False
     recording_duration: Optional[float] = 0.0
+    preview_title: Optional[str] = None
+    preview_description: Optional[str] = None
+    preview_image: Optional[str] = None
+    tournament_enabled: Optional[bool] = False
+    tournament_url: Optional[str] = None
+    tournament_mode: Optional[str] = "native"
+    tournament_highlight_team: Optional[str] = None
+    tournament_show_scoreboard: Optional[bool] = True
+
+class TournamentTestIn(BaseModel):
+    url: str
 
 class PublishToggleIn(BaseModel):
     is_published: bool
@@ -1878,7 +2003,7 @@ class StitchConfigIn(BaseModel):
     sync_offset_ms: Optional[int] = 0
 
 class StartRecordingIn(BaseModel):
-    stream_key: Optional[str] = "stitched"
+    stream_key: Optional[str] = "cam1"
     title: Optional[str] = None
     save_permanently: Optional[bool] = True
 
@@ -1920,15 +2045,24 @@ def get_admin_livestream_settings(
         "is_protected": bool(getattr(settings, "livestream_is_protected", False)),
         "password": getattr(settings, "livestream_password", "") or "",
         "title": getattr(settings, "livestream_title", None) or "MatchTrack Livestream",
-        "mode": getattr(settings, "livestream_mode", "multi_cam") or "multi_cam",
+        "mode": getattr(settings, "livestream_mode", "camera") or "camera",
+        "youtube_url": getattr(settings, "livestream_youtube_url", "") or "",
         "is_published": bool(getattr(settings, "livestream_is_published", False)),
-        "cam1_name": getattr(settings, "livestream_cam1_name", "Kamera 1 (Links)") or "Kamera 1 (Links)",
+        "cam1_name": getattr(settings, "livestream_cam1_name", "Kamera 1 (Hauptkamera)") or "Kamera 1 (Hauptkamera)",
         "cam2_name": getattr(settings, "livestream_cam2_name", "Kamera 2 (Rechts)") or "Kamera 2 (Rechts)",
-        "stitch_delay": getattr(settings, "livestream_stitch_delay", 8) or 8,
+        "stitch_delay": getattr(settings, "livestream_stitch_delay", 20) or 20,
         "stitch_config": merged_cfg,
         "save_recording": bool(getattr(settings, "livestream_save_recording", True)),
         "is_recording": rec_status["is_recording"],
-        "recording_duration": rec_status["duration_seconds"]
+        "recording_duration": rec_status["duration_seconds"],
+        "preview_title": getattr(settings, "livestream_preview_title", None),
+        "preview_description": getattr(settings, "livestream_preview_description", None),
+        "preview_image": getattr(settings, "livestream_preview_image", None),
+        "tournament_enabled": bool(getattr(settings, "livestream_tournament_enabled", False)),
+        "tournament_url": getattr(settings, "livestream_tournament_url", None) or "",
+        "tournament_mode": getattr(settings, "livestream_tournament_mode", "native") or "native",
+        "tournament_highlight_team": getattr(settings, "livestream_tournament_highlight_team", None) or "",
+        "tournament_show_scoreboard": bool(getattr(settings, "livestream_tournament_show_scoreboard", True))
     }
 
 @router.put("/livestream", response_model=AdminLivestreamSettings)
@@ -1949,6 +2083,8 @@ def update_admin_livestream_settings(
         settings.livestream_title = data.title.strip()
     if data.mode:
         settings.livestream_mode = data.mode
+    if data.youtube_url is not None:
+        settings.livestream_youtube_url = data.youtube_url.strip()
     if data.is_published is not None:
         settings.livestream_is_published = data.is_published
     if data.cam1_name:
@@ -1961,6 +2097,22 @@ def update_admin_livestream_settings(
         settings.livestream_stitch_config = data.stitch_config
     if data.save_recording is not None:
         settings.livestream_save_recording = data.save_recording
+    if data.preview_title is not None:
+        settings.livestream_preview_title = data.preview_title.strip() if data.preview_title else None
+    if data.preview_description is not None:
+        settings.livestream_preview_description = data.preview_description.strip() if data.preview_description else None
+    if data.preview_image is not None:
+        settings.livestream_preview_image = data.preview_image.strip() if data.preview_image else None
+    if data.tournament_enabled is not None:
+        settings.livestream_tournament_enabled = data.tournament_enabled
+    if data.tournament_url is not None:
+        settings.livestream_tournament_url = data.tournament_url.strip() if data.tournament_url.strip() else None
+    if data.tournament_mode is not None:
+        settings.livestream_tournament_mode = data.tournament_mode if data.tournament_mode in ("native", "iframe") else "native"
+    if data.tournament_highlight_team is not None:
+        settings.livestream_tournament_highlight_team = data.tournament_highlight_team.strip() if data.tournament_highlight_team.strip() else None
+    if data.tournament_show_scoreboard is not None:
+        settings.livestream_tournament_show_scoreboard = data.tournament_show_scoreboard
 
     db.commit()
     db.refresh(settings)
@@ -1971,16 +2123,126 @@ def update_admin_livestream_settings(
         "is_protected": bool(getattr(settings, "livestream_is_protected", False)),
         "password": getattr(settings, "livestream_password", "") or "",
         "title": getattr(settings, "livestream_title", None) or "MatchTrack Livestream",
-        "mode": getattr(settings, "livestream_mode", "multi_cam") or "multi_cam",
+        "mode": getattr(settings, "livestream_mode", "camera") or "camera",
+        "youtube_url": getattr(settings, "livestream_youtube_url", "") or "",
         "is_published": bool(getattr(settings, "livestream_is_published", False)),
-        "cam1_name": getattr(settings, "livestream_cam1_name", "Kamera 1 (Links)") or "Kamera 1 (Links)",
+        "cam1_name": getattr(settings, "livestream_cam1_name", "Kamera 1 (Hauptkamera)") or "Kamera 1 (Hauptkamera)",
         "cam2_name": getattr(settings, "livestream_cam2_name", "Kamera 2 (Rechts)") or "Kamera 2 (Rechts)",
-        "stitch_delay": getattr(settings, "livestream_stitch_delay", 8) or 8,
+        "stitch_delay": getattr(settings, "livestream_stitch_delay", 20) or 20,
         "stitch_config": getattr(settings, "livestream_stitch_config", None) or {},
         "save_recording": bool(getattr(settings, "livestream_save_recording", True)),
         "is_recording": rec_status["is_recording"],
-        "recording_duration": rec_status["duration_seconds"]
+        "recording_duration": rec_status["duration_seconds"],
+        "preview_title": getattr(settings, "livestream_preview_title", None),
+        "preview_description": getattr(settings, "livestream_preview_description", None),
+        "preview_image": getattr(settings, "livestream_preview_image", None),
+        "tournament_enabled": bool(getattr(settings, "livestream_tournament_enabled", False)),
+        "tournament_url": getattr(settings, "livestream_tournament_url", None) or "",
+        "tournament_mode": getattr(settings, "livestream_tournament_mode", "native") or "native",
+        "tournament_highlight_team": getattr(settings, "livestream_tournament_highlight_team", None) or "",
+        "tournament_show_scoreboard": bool(getattr(settings, "livestream_tournament_show_scoreboard", True))
     }
+
+@router.post("/livestream/tournament/test")
+def test_livestream_tournament(
+    body: TournamentTestIn,
+    current_user: User = Depends(require_admin)
+):
+    """Testet eine MeinTurnierplan.de URL oder Turnier-ID und liefert eine Vorschau zurück."""
+    from services.meinturnierplan_service import fetch_tournament_data
+    try:
+        data = fetch_tournament_data(body.url, force_refresh=True)
+        teams = []
+        for g in data.get("groups", []):
+            for row in g.get("standings", []):
+                if row.get("team") and row["team"] not in teams:
+                    teams.append(row["team"])
+        return {
+            "success": True,
+            "tournament_id": data["tournament_id"],
+            "name": data["name"],
+            "location": data["location"],
+            "groups_count": len(data.get("groups", [])),
+            "matches_count": len(data.get("matches", [])),
+            "teams": teams,
+            "current_match": data.get("current_match"),
+        }
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@router.post("/livestream/preview-image")
+async def upload_livestream_preview_image(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    """Lädt ein eigenes Vorschaubild (OpenGraph / WhatsApp Link-Vorschau) für den Livestream hoch."""
+    allowed_extensions = {".png", ".jpg", ".jpeg", ".webp"}
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in allowed_extensions and not (file.content_type and file.content_type.startswith("image/")):
+        raise HTTPException(status_code=400, detail="Ungültiges Dateiformat. Erlaubt sind PNG, JPG, WebP.")
+    if not ext:
+        ext = ".jpg"
+
+    preview_dir = os.path.join(UPLOAD_DIR, "preview")
+    os.makedirs(preview_dir, exist_ok=True)
+
+    filename = f"live_og_{uuid.uuid4().hex[:12]}{ext}"
+    file_path = os.path.join(preview_dir, filename)
+
+    content = await file.read()
+    try:
+        from PIL import Image
+        import io
+        img = Image.open(io.BytesIO(content))
+        # Auf max 1280x720 skalieren (perfekt für WhatsApp & Social Sharing Cards)
+        if img.width > 1280 or img.height > 720:
+            resample_f = getattr(getattr(Image, 'Resampling', Image), 'LANCZOS', getattr(Image, 'ANTIALIAS', 1))
+            img.thumbnail((1280, 720), resample_f)
+        out_buf = io.BytesIO()
+        if ext in [".jpg", ".jpeg"]:
+            if img.mode in ("RGBA", "P"):
+                img = img.convert("RGB")
+            img.save(out_buf, format="JPEG", quality=88, optimize=True)
+        elif ext == ".webp":
+            img.save(out_buf, format="WEBP", quality=88)
+        else:
+            img.save(out_buf, format="PNG", optimize=True)
+        content = out_buf.getvalue()
+    except Exception as e:
+        print(f"[Admin] Preview Image Processing: {e}")
+
+    with open(file_path, "wb") as f:
+        f.write(content)
+
+    rel_url = f"/uploads/preview/{filename}"
+    settings = db.query(SystemSettings).first()
+    if not settings:
+        settings = SystemSettings(id=1)
+        db.add(settings)
+    settings.livestream_preview_image = rel_url
+    db.commit()
+
+    return {"success": True, "preview_image": rel_url}
+
+@router.delete("/livestream/preview-image")
+def delete_livestream_preview_image(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    """Entfernt das benutzerdefinierte Vorschaubild und setzt auf Standard zurück."""
+    settings = db.query(SystemSettings).first()
+    if settings and settings.livestream_preview_image:
+        try:
+            rel_name = os.path.basename(settings.livestream_preview_image)
+            local_file = os.path.join(UPLOAD_DIR, "preview", rel_name)
+            if os.path.exists(local_file):
+                os.remove(local_file)
+        except Exception as e:
+            print(f"[Admin] Fehler beim Löschen von livestream_preview_image: {e}")
+        settings.livestream_preview_image = None
+        db.commit()
+    return {"success": True, "preview_image": None}
 
 @router.post("/livestream/publish")
 def toggle_livestream_publish(
@@ -2258,6 +2520,226 @@ async def convert_recording_to_match(
 
 
 # ==============================================================================
+# SPONSOREN VERWALTUNG (Livestream Sponsoren-Laufband)
+# ==============================================================================
+
+class SponsorSettingsIn(BaseModel):
+    enabled: Optional[bool] = None
+    title: Optional[str] = None
+    speed: Optional[int] = None
+
+class SponsorUpdateIn(BaseModel):
+    name: Optional[str] = None
+    website_url: Optional[str] = None
+    is_active: Optional[bool] = None
+    sort_order: Optional[int] = None
+
+@router.get("/livestream/sponsors")
+def get_admin_livestream_sponsors(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    settings = db.query(SystemSettings).first()
+    sponsors = db.query(LivestreamSponsor).order_by(LivestreamSponsor.sort_order.asc(), LivestreamSponsor.created_at.asc()).all()
+    return {
+        "enabled": bool(getattr(settings, "livestream_sponsors_enabled", True)),
+        "title": getattr(settings, "livestream_sponsors_title", "Dieses Turnier wird präsentiert von:") or "Dieses Turnier wird präsentiert von:",
+        "speed": int(getattr(settings, "livestream_sponsors_speed", 25) or 25),
+        "sponsors": [
+            {
+                "id": s.id,
+                "name": s.name,
+                "logo_url": s.logo_url,
+                "website_url": s.website_url,
+                "is_active": s.is_active,
+                "sort_order": s.sort_order,
+                "created_at": s.created_at
+            }
+            for s in sponsors
+        ]
+    }
+
+@router.put("/livestream/sponsors/settings")
+def update_admin_livestream_sponsor_settings(
+    body: SponsorSettingsIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    settings = db.query(SystemSettings).first()
+    if not settings:
+        settings = SystemSettings(id=1)
+        db.add(settings)
+
+    if body.enabled is not None:
+        settings.livestream_sponsors_enabled = body.enabled
+    if body.title is not None:
+        settings.livestream_sponsors_title = body.title.strip()
+    if body.speed is not None:
+        settings.livestream_sponsors_speed = max(5, min(120, body.speed))
+
+    db.commit()
+    db.refresh(settings)
+
+    return {
+        "success": True,
+        "enabled": bool(settings.livestream_sponsors_enabled),
+        "title": settings.livestream_sponsors_title,
+        "speed": settings.livestream_sponsors_speed
+    }
+
+@router.post("/livestream/sponsors")
+async def create_livestream_sponsor(
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    website_url: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    if not name or not name.strip():
+        raise HTTPException(status_code=400, detail="Bitte gib einen Namen für den Sponsor ein.")
+
+    allowed_extensions = {".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif"}
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in allowed_extensions and not (file.content_type and file.content_type.startswith("image/")):
+        raise HTTPException(status_code=400, detail="Ungültiges Dateiformat. Erlaubt sind PNG, JPG, SVG, WebP.")
+
+    if not ext:
+        ext = ".png"
+
+    sponsors_dir = os.path.join(UPLOAD_DIR, "sponsors")
+    os.makedirs(sponsors_dir, exist_ok=True)
+
+    sponsor_id = f"spon_{uuid.uuid4().hex[:12]}"
+    filename = f"{sponsor_id}{ext}"
+    file_path = os.path.join(sponsors_dir, filename)
+
+    content = await file.read()
+
+    # Automatische Skalierung: Maximal 120px Höhe, dynamische Breite (Aspect-Ratio beibehalten)
+    if ext in [".png", ".jpg", ".jpeg", ".webp"]:
+        try:
+            from PIL import Image
+            import io
+
+            img = Image.open(io.BytesIO(content))
+            # Wenn Bildhöhe größer als 120px ist, proportional runterskalieren
+            if img.height > 120:
+                aspect_ratio = img.width / float(img.height)
+                new_height = 120
+                new_width = max(1, int(round(new_height * aspect_ratio)))
+                
+                # Resampling Filter (LANCZOS für gestochen scharfe Logos)
+                resample_filter = getattr(getattr(Image, 'Resampling', Image), 'LANCZOS', getattr(Image, 'ANTIALIAS', 1))
+                resized_img = img.resize((new_width, new_height), resample=resample_filter)
+                
+                out_buf = io.BytesIO()
+                if ext in [".jpg", ".jpeg"]:
+                    if resized_img.mode in ("RGBA", "P"):
+                        resized_img = resized_img.convert("RGB")
+                    resized_img.save(out_buf, format="JPEG", quality=90, optimize=True)
+                elif ext == ".webp":
+                    resized_img.save(out_buf, format="WEBP", quality=90, method=6)
+                else:  # .png
+                    resized_img.save(out_buf, format="PNG", optimize=True)
+                
+                content = out_buf.getvalue()
+        except Exception as resize_err:
+            print(f"[Admin] Sponsoren-Logo Resize Warnung (Originaldatei bleibt erhalten): {resize_err}")
+
+    with open(file_path, "wb") as f:
+        f.write(content)
+
+    rel_logo_url = f"/uploads/sponsors/{filename}"
+
+    last_sponsor = db.query(LivestreamSponsor).order_by(LivestreamSponsor.sort_order.desc()).first()
+    next_order = (last_sponsor.sort_order + 1) if last_sponsor and last_sponsor.sort_order is not None else 0
+
+    new_sponsor = LivestreamSponsor(
+        id=sponsor_id,
+        name=name.strip(),
+        logo_url=rel_logo_url,
+        website_url=website_url.strip() if website_url and website_url.strip() else None,
+        is_active=True,
+        sort_order=next_order
+    )
+    db.add(new_sponsor)
+    db.commit()
+    db.refresh(new_sponsor)
+
+    return {
+        "success": True,
+        "sponsor": {
+            "id": new_sponsor.id,
+            "name": new_sponsor.name,
+            "logo_url": new_sponsor.logo_url,
+            "website_url": new_sponsor.website_url,
+            "is_active": new_sponsor.is_active,
+            "sort_order": new_sponsor.sort_order,
+            "created_at": new_sponsor.created_at
+        }
+    }
+
+@router.put("/livestream/sponsors/{sponsor_id}")
+def update_livestream_sponsor(
+    sponsor_id: str,
+    body: SponsorUpdateIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    sponsor = db.query(LivestreamSponsor).filter(LivestreamSponsor.id == sponsor_id).first()
+    if not sponsor:
+        raise HTTPException(status_code=404, detail="Sponsor nicht gefunden.")
+
+    if body.name is not None and body.name.strip():
+        sponsor.name = body.name.strip()
+    if body.website_url is not None:
+        sponsor.website_url = body.website_url.strip() if body.website_url.strip() else None
+    if body.is_active is not None:
+        sponsor.is_active = body.is_active
+    if body.sort_order is not None:
+        sponsor.sort_order = body.sort_order
+
+    db.commit()
+    db.refresh(sponsor)
+
+    return {
+        "success": True,
+        "sponsor": {
+            "id": sponsor.id,
+            "name": sponsor.name,
+            "logo_url": sponsor.logo_url,
+            "website_url": sponsor.website_url,
+            "is_active": sponsor.is_active,
+            "sort_order": sponsor.sort_order
+        }
+    }
+
+@router.delete("/livestream/sponsors/{sponsor_id}")
+def delete_livestream_sponsor(
+    sponsor_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    sponsor = db.query(LivestreamSponsor).filter(LivestreamSponsor.id == sponsor_id).first()
+    if not sponsor:
+        raise HTTPException(status_code=404, detail="Sponsor nicht gefunden.")
+
+    if sponsor.logo_url:
+        try:
+            rel_name = os.path.basename(sponsor.logo_url)
+            local_file = os.path.join(UPLOAD_DIR, "sponsors", rel_name)
+            if os.path.exists(local_file):
+                os.remove(local_file)
+        except Exception as e:
+            print(f"[Admin] Fehler beim Löschen des Sponsorlogos {sponsor.logo_url}: {e}")
+
+    db.delete(sponsor)
+    db.commit()
+
+    return {"success": True, "message": "Sponsor erfolgreich gelöscht."}
+
+
+# ==============================================================================
 # API-KEY VERWALTUNG (Für MatchTrack-Stitcher & Externe Integrationen)
 # ==============================================================================
 
@@ -2406,5 +2888,151 @@ def delete_api_key(
     return {
         "success": True,
         "message": f"API-Key '{key_name}' wurde widerrufen.",
+    }
+
+
+# --- Weather / DWD Open Data Endpoints ---
+
+class GeocodeRequest(BaseModel):
+    query: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    postal_code: Optional[str] = None
+
+@router.post("/weather/geocode")
+def geocode_weather_location(
+    payload: GeocodeRequest,
+    current_user: User = Depends(require_admin)
+):
+    from services.weather_service import geocode_address
+    query_parts = []
+    if payload.address:
+        query_parts.append(payload.address.strip())
+    if payload.postal_code:
+        query_parts.append(payload.postal_code.strip())
+    if payload.city:
+        query_parts.append(payload.city.strip())
+    
+    full_query = ", ".join(query_parts) if query_parts else (payload.query or "").strip()
+    if not full_query:
+        raise HTTPException(status_code=400, detail="Keine Adresse oder Suchbegriff übergeben.")
+    
+    res = geocode_address(full_query)
+    if not res:
+        raise HTTPException(status_code=404, detail=f"Keine Koordinaten für '{full_query}' gefunden.")
+    return res
+
+
+@router.get("/weather/forecast")
+def get_weather_forecast_data(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_viewer)
+):
+    from services.weather_service import get_weekly_weather_forecast
+    settings = db.query(SystemSettings).first()
+    lat = getattr(settings, "weather_latitude", 52.52) or 52.52
+    lon = getattr(settings, "weather_longitude", 13.41) or 13.41
+    forecast = get_weekly_weather_forecast(lat, lon)
+    return forecast
+
+
+class TestWeatherWarningRequest(BaseModel):
+    target_email: Optional[str] = None
+
+@router.post("/weather/test-warning")
+def trigger_test_weather_warning(
+    payload: TestWeatherWarningRequest = TestWeatherWarningRequest(),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    from services.notification_service import send_training_weather_warning_email, send_web_push
+    settings = db.query(SystemSettings).first()
+    
+    target_email = payload.target_email or current_user.email
+    dummy_event = type('DummyEvent', (), {
+        'id': 9999,
+        'title': 'Test-Training A-Junioren (Simulation)',
+        'start_time': datetime.now() + timedelta(days=1, hours=2),
+        'end_time': datetime.now() + timedelta(days=1, hours=3, minutes=30),
+        'location': getattr(settings, "weather_location_name", "Vereinsgelände") or "Vereinsgelände",
+        'team_ids': []
+    })()
+
+    eval_result = {
+        "has_warning": True,
+        "warning_reasons": [
+            f"🥶 Kälte: 3.2°C während des Trainings (unter Schwellenwert {getattr(settings, 'weather_temp_threshold', 5.0)}°C)",
+            "🌧️ Regen vorhergesagt (1.8 mm Niederschlag)",
+            "💨 Windböen bis 54 km/h"
+        ],
+        "summary_text": "3.2°C, Regen (1.8mm), Böen 54 km/h",
+        "min_temp": 3.2,
+        "max_temp": 4.5,
+        "sum_precip": 1.8,
+        "max_gust": 54.0,
+        "is_rain": True,
+        "is_snow": False,
+        "is_storm": True,
+        "is_cold": True
+    }
+
+    push_sent = 0
+    if getattr(settings, "weather_notify_push", True):
+        push_sent = send_web_push([current_user.id], title="⚠️ Test-Wetterwarnung Training", body="Testlauf: Morgen um 18:00 Uhr: 3.2°C & Regen vorhergesagt!", url="/organizer", db=db)
+
+    email_sent = False
+    if getattr(settings, "weather_notify_email", True) and target_email:
+        test_user = type('TestUser', (), {'id': current_user.id, 'email': target_email, 'username': current_user.username, 'first_name': current_user.first_name})()
+        send_training_weather_warning_email([test_user], dummy_event, eval_result, settings, db)
+        email_sent = True
+
+    return {
+        "success": True,
+        "message": f"Test-Wetterwarnung ausgelöst (Push: {push_sent} Gerät(e), E-Mail an {target_email}: {'Ja' if email_sent else 'Nein'})",
+        "eval_result": eval_result
+    }
+
+
+class TestWeeklyReportRequest(BaseModel):
+    target_email: Optional[str] = None
+
+@router.post("/weather/test-weekly-report")
+def trigger_test_weekly_report(
+    payload: TestWeeklyReportRequest = TestWeeklyReportRequest(),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin)
+):
+    from services.weather_service import get_weekly_weather_forecast
+    from services.notification_service import send_weekly_weather_email
+    settings = db.query(SystemSettings).first()
+    lat = getattr(settings, "weather_latitude", 52.52) or 52.52
+    lon = getattr(settings, "weather_longitude", 13.41) or 13.41
+
+    weekly_forecast = get_weekly_weather_forecast(lat, lon)
+    
+    from models import CalendarEvent
+    today_date = datetime.now().date()
+    monday = today_date - timedelta(days=today_date.weekday())
+    sunday = monday + timedelta(days=6)
+    week_start_dt = datetime.combine(monday, datetime.min.time())
+    week_end_dt = datetime.combine(sunday, datetime.max.time())
+
+    trainings = db.query(CalendarEvent).filter(
+        CalendarEvent.event_type == "TRAINING",
+        CalendarEvent.start_time >= week_start_dt,
+        CalendarEvent.start_time <= week_end_dt
+    ).order_by(CalendarEvent.start_time.asc()).all()
+
+    target_email = payload.target_email or current_user.email
+    if not target_email:
+        raise HTTPException(status_code=400, detail="Keine Ziel-E-Mail-Adresse vorhanden.")
+
+    test_user = type('TestUser', (), {'email': target_email, 'username': current_user.username, 'first_name': current_user.first_name})()
+    send_weekly_weather_email([test_user], weekly_forecast, trainings, settings, db)
+
+    return {
+        "success": True,
+        "message": f"Test-Wochenbericht erfolgreich an {target_email} gesendet.",
+        "forecast_title": weekly_forecast.get("title")
     }
 

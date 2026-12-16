@@ -639,6 +639,7 @@ class EventCreate(BaseModel):
 
 class EventUpdate(BaseModel):
     details: Dict[str, Any]
+    video_time_ms: Optional[int] = None
 
 @router.post("/{match_id}/events")
 async def add_event(
@@ -706,6 +707,8 @@ async def update_event(match_id: str, event_id: str, event_update: EventUpdate, 
         raise HTTPException(status_code=404, detail="Event not found")
 
     event.details = event_update.details
+    if event_update.video_time_ms is not None:
+        event.video_time_ms = event_update.video_time_ms
     
     tagged_player_ids = event_update.details.get("tagged_player_ids", []) if isinstance(event_update.details, dict) else []
     if tagged_player_ids:
@@ -778,10 +781,11 @@ async def generate_heatmap(match_id: str, background_tasks: BackgroundTasks, db:
                 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
                 venv_py = os.path.join(backend_dir, "venv", "bin", "python")
                 py_bin = venv_py if os.path.exists(venv_py) else sys.executable
-                subprocess.Popen([
+                proc = subprocess.Popen([
                     py_bin, "-c",
                     f"from services.ai.heatmap_generator import run_heatmap_generation; run_heatmap_generation({repr(m_id)})"
                 ], cwd=backend_dir)
+                ACTIVE_HEATMAP_PROCS[m_id] = proc
         except Exception as e:
             print(f"[Heatmap] Subprocess spawn error: {e}")
         finally:
@@ -790,6 +794,52 @@ async def generate_heatmap(match_id: str, background_tasks: BackgroundTasks, db:
     background_tasks.add_task(spawn_heatmap_subprocess_fallback, match_id)
 
     return {"status": "success", "message": "Heatmap-Generierung im Hintergrund gestartet."}
+
+
+@router.post("/{match_id}/heatmap/cancel")
+async def cancel_heatmap(match_id: str, db: Session = Depends(get_db), current_user: User = Depends(require_trainer)):
+    """
+    Bricht eine laufende oder hängende KI-Heatmap-Generierung ab und setzt den Status zurück.
+    """
+    match = db.query(Match).filter(Match.id == match_id).first()
+    if not match:
+        raise HTTPException(status_code=404, detail="Match nicht gefunden")
+
+    # 1. Tracked Subprocess beenden
+    proc = ACTIVE_HEATMAP_PROCS.pop(match_id, None)
+    if proc and proc.poll() is None:
+        try:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        except Exception as e:
+            print(f"[Heatmap] Warnung beim Beenden des Subprozesses: {e}")
+
+    # 2. Fallback auf Linux: eventuelle verwaiste/worker-übergreifende Heatmap-Prozesse für dieses Match beenden
+    if os.name != "nt":
+        try:
+            subprocess.run(["pkill", "-f", f"run_heatmap_generation.*{match_id}"], check=False)
+        except Exception as e:
+            print(f"[Heatmap] pkill Fallback Hinweis: {e}")
+
+    # 3. DB-Status zurücksetzen
+    match.heatmap_status = HeatmapStatus.NONE
+    match.heatmap_progress = 0.0
+    match.heatmap_step_text = ""
+    db.commit()
+
+    # 4. In-Memory-Cache leeren
+    try:
+        from services.ai.heatmap_generator import HEATMAP_JOBS
+        HEATMAP_JOBS.pop(match_id, None)
+    except Exception:
+        pass
+
+    return {"status": "success", "message": "Heatmap-Generierung wurde abgebrochen."}
+
+ACTIVE_HEATMAP_PROCS: dict = {}
 
 @router.delete("/{match_id}/heatmap")
 async def delete_heatmap(match_id: str, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):

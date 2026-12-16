@@ -14,7 +14,7 @@ import uuid
 
 from db.session import get_db, UPLOAD_DIR, BASE_DIR
 from models import VideoChunk, Match, User, Team, SystemSettings, UserRole, StitchingStatus
-from .dependencies import require_admin, require_trainer
+from .dependencies import require_admin, require_trainer, require_upload_permission
 from core.security import get_password_hash
 from services.thumbnail_service import generate_thumbnail
 from services.notification_service import notify_subscribers, notify_users_new_video
@@ -51,7 +51,7 @@ async def upload_chunk(
     video: UploadFile = File(...),
     tracking: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_upload_permission)
 ):
     # If user is TEAM_ADMIN, verify that they are assigned to team_id
     user_role_str = str(current_user.role.value if hasattr(current_user.role, 'value') else current_user.role).upper()
@@ -293,7 +293,7 @@ def _verify_video_container_ffprobe(file_path: str) -> bool:
 async def init_upload_session(
     payload: UploadSessionInitPayload,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_trainer)
+    current_user: User = Depends(require_upload_permission)
 ):
     """
     Initialisiert eine mehrteilige (Chunked/Resumable) Upload-Session für den MatchTrack-Stitcher.
@@ -405,7 +405,7 @@ async def upload_session_part(
     chunk_index: int = Query(..., ge=0, description="0-basierter Chunk-Index"),
     offset: Optional[int] = Query(None, ge=0, description="Optionaler Byte-Offset"),
     x_chunk_sha256: Optional[str] = Header(None, alias="X-Chunk-SHA256"),
-    current_user: User = Depends(require_trainer)
+    current_user: User = Depends(require_upload_permission)
 ):
     """
     Nimmt einen einzelnen Binär-Chunk (application/octet-stream) entgegen,
@@ -476,7 +476,7 @@ async def upload_session_part(
 @router.get("/session/{upload_id}/status")
 async def get_upload_session_status(
     upload_id: str,
-    current_user: User = Depends(require_trainer)
+    current_user: User = Depends(require_upload_permission)
 ):
     """
     Gibt den aktuellen Fortschritt und alle bereits bestätigten Chunks einer Upload-Session zurück.
@@ -508,7 +508,7 @@ async def complete_upload_session(
     upload_id: str,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_trainer)
+    current_user: User = Depends(require_upload_permission)
 ):
     """
     Finalisiert die Upload-Session:
@@ -752,7 +752,7 @@ async def complete_upload_session(
 @router.delete("/session/{upload_id}")
 async def cancel_upload_session(
     upload_id: str,
-    current_user: User = Depends(require_trainer)
+    current_user: User = Depends(require_upload_permission)
 ):
     """Bricht eine aktive Upload-Session ab und löscht alle temporären .part-Dateien."""
     session_dir, _, _ = _load_session_manifest(upload_id, current_user)

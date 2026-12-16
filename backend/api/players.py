@@ -9,7 +9,7 @@ import io
 import re
 
 from db.session import get_db
-from models import Player, PlayerAttendance, PlayerEvaluation, Team, User, UserRole, CalendarEvent
+from models import Player, PlayerAttendance, PlayerEvaluation, Team, User, UserRole, CalendarEvent, SystemSettings
 from api.dependencies import get_current_user, require_trainer, require_viewer
 
 router = APIRouter()
@@ -38,6 +38,31 @@ class PlayerUpdate(BaseModel):
     team_id: Optional[str] = None
     notes: Optional[str] = None
 
+class AttendanceTypeStat(BaseModel):
+    attended: int
+    total: int
+    percentage: float
+    since_date: Optional[str] = None
+    reference_event_id: Optional[int] = None
+
+class AttendanceResetPayload(BaseModel):
+    team_id: Optional[str] = None
+    event_type: str = "TRAINING"  # TRAINING, MATCH, TOURNAMENT, ALL
+    before_date: Optional[str] = None
+    since_date: Optional[str] = None
+
+class AttendanceResetPreviewResponse(BaseModel):
+    count: int
+    player_count: int
+    team_id: Optional[str] = None
+    team_name: Optional[str] = None
+    event_type: str
+
+class AttendanceResetResponse(BaseModel):
+    success: bool
+    deleted_count: int
+    message: str
+
 class PlayerTransfer(BaseModel):
     team_id: str
 
@@ -54,6 +79,7 @@ class PlayerResponse(BaseModel):
     team_name: Optional[str] = None
     notes: Optional[str]
     attendance_rate: Optional[float] = None
+    attendance_stats: Optional[Dict[str, AttendanceTypeStat]] = None
     latest_rating: Optional[float] = None
     latest_eval_date: Optional[datetime] = None
     is_present_last_training: Optional[bool] = False
@@ -70,7 +96,7 @@ class AttendanceCreate(BaseModel):
     player_id: str
     event_id: Optional[int] = None
     event_date: Optional[datetime] = None
-    event_type: str = "TRAINING" # TRAINING, MATCH
+    event_type: str = "TRAINING" # TRAINING, INDOOR_TRAINING, MATCH, TOURNAMENT
     status: str = "PRESENT" # PRESENT, ABSENT, EXCUSED
     absence_reason: Optional[str] = None # KRANKHEIT, PRIVATES, VERLETZUNG, SONSTIGES
     notes: Optional[str] = None
@@ -217,6 +243,8 @@ def calculate_overall_rating(eval_in: EvaluationCreate) -> float:
 def get_players(
     team_id: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    since_event_id: Optional[int] = Query(None),
+    since_date: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -236,12 +264,109 @@ def get_players(
     # Pre-fetch teams map
     teams = {t.id: t.name for t in db.query(Team).all()}
 
+    # Load system settings for global attendance_start_date (Stichtag, min. 20.11.2026)
+    min_attendance_date = datetime(2026, 11, 20, 0, 0, 0)
+    sys_settings = db.query(SystemSettings).first()
+    configured_start_date = sys_settings.attendance_start_date if sys_settings else None
+    global_start_date = max(configured_start_date, min_attendance_date) if configured_start_date else min_attendance_date
+
+    # Determine reference date if since_event_id or since_date is provided
+    reference_date = None
+    if since_event_id:
+        ref_ev = db.query(CalendarEvent).filter(CalendarEvent.id == since_event_id).first()
+        if ref_ev:
+            reference_date = ref_ev.start_time
+    elif since_date:
+        try:
+            clean_date_str = since_date.replace("Z", "+00:00")
+            if len(clean_date_str) == 10:
+                clean_date_str += "T00:00:00"
+            reference_date = datetime.fromisoformat(clean_date_str)
+        except Exception:
+            reference_date = None
+
+    effective_start_date = reference_date or global_start_date
+
+    SPORT_EVENT_TYPES = ["TRAINING", "INDOOR_TRAINING", "MATCH", "TOURNAMENT"]
+
+    from sqlalchemy.orm import selectinload
+    events_query = db.query(CalendarEvent).options(selectinload(CalendarEvent.teams)).filter(
+        CalendarEvent.event_type.in_(SPORT_EVENT_TYPES)
+    )
+    if effective_start_date:
+        events_query = events_query.filter(CalendarEvent.start_time >= effective_start_date)
+    
+    cal_events = events_query.all()
+
+    # Pre-calculate team event counts
+    team_event_counts: Dict[str, Dict[str, int]] = {}
+    global_event_counts: Dict[str, int] = {"TRAINING": 0, "INDOOR_TRAINING": 0, "MATCH": 0, "TOURNAMENT": 0, "ALL": 0}
+
+    for ev in cal_events:
+        ev_type = (ev.event_type or "").upper()
+        if ev_type in SPORT_EVENT_TYPES:
+            global_event_counts[ev_type] += 1
+            global_event_counts["ALL"] += 1
+
+            ev_team_ids = list(set([t.id for t in ev.teams] + ([ev.team_id] if ev.team_id else [])))
+            for tid in ev_team_ids:
+                if tid not in team_event_counts:
+                    team_event_counts[tid] = {"TRAINING": 0, "INDOOR_TRAINING": 0, "MATCH": 0, "TOURNAMENT": 0, "ALL": 0}
+                team_event_counts[tid][ev_type] += 1
+                team_event_counts[tid]["ALL"] += 1
+
+    # Pre-fetch attendances for all returned players
+    player_ids = [p.id for p in players]
+    player_present_counts: Dict[str, Dict[str, int]] = {}
+    if player_ids:
+        att_query = db.query(
+            PlayerAttendance.player_id,
+            PlayerAttendance.event_type
+        ).filter(
+            PlayerAttendance.player_id.in_(player_ids),
+            PlayerAttendance.status == "PRESENT",
+            PlayerAttendance.event_type.in_(SPORT_EVENT_TYPES)
+        )
+        if effective_start_date:
+            att_query = att_query.filter(PlayerAttendance.event_date >= effective_start_date)
+        
+        for pid, etype in att_query.all():
+            etype_upper = (etype or "").upper()
+            if etype_upper in SPORT_EVENT_TYPES:
+                if pid not in player_present_counts:
+                    player_present_counts[pid] = {"TRAINING": 0, "INDOOR_TRAINING": 0, "MATCH": 0, "TOURNAMENT": 0, "ALL": 0}
+                player_present_counts[pid][etype_upper] += 1
+                player_present_counts[pid]["ALL"] += 1
+
     result = []
     for p in players:
-        # Calculate attendance rate
-        total_att = db.query(PlayerAttendance).filter(PlayerAttendance.player_id == p.id).count()
-        present_att = db.query(PlayerAttendance).filter(PlayerAttendance.player_id == p.id, PlayerAttendance.status == "PRESENT").count()
+        # Calculate overall attendance rate respecting effective_start_date
+        att_base_q = db.query(PlayerAttendance).filter(
+            PlayerAttendance.player_id == p.id,
+            PlayerAttendance.event_type.in_(SPORT_EVENT_TYPES)
+        )
+        if effective_start_date:
+            att_base_q = att_base_q.filter(PlayerAttendance.event_date >= effective_start_date)
+        total_att = att_base_q.count()
+        present_att = att_base_q.filter(PlayerAttendance.status == "PRESENT").count()
         attendance_rate = round((present_att / total_att) * 100, 1) if total_att > 0 else 100.0
+
+        # Calculate type-specific attendance stats
+        team_counts = team_event_counts.get(p.team_id, global_event_counts) if p.team_id else global_event_counts
+        p_present = player_present_counts.get(p.id, {})
+
+        attendance_stats: Dict[str, AttendanceTypeStat] = {}
+        for t_key in ["TRAINING", "INDOOR_TRAINING", "MATCH", "TOURNAMENT", "ALL"]:
+            att_count = p_present.get(t_key, 0)
+            tot_count = max(team_counts.get(t_key, 0), att_count)
+            pct = round((att_count / tot_count) * 100, 1) if tot_count > 0 else 0.0
+            attendance_stats[t_key] = AttendanceTypeStat(
+                attended=att_count,
+                total=tot_count,
+                percentage=pct,
+                since_date=effective_start_date.isoformat() if effective_start_date else None,
+                reference_event_id=since_event_id
+            )
 
         # Fetch latest approved rating & date
         latest_eval = db.query(PlayerEvaluation).filter(
@@ -286,6 +411,7 @@ def get_players(
             team_name=teams.get(p.team_id, "Keine Mannschaft") if p.team_id else "Keine Mannschaft",
             notes=p.notes,
             attendance_rate=attendance_rate,
+            attendance_stats=attendance_stats,
             latest_rating=latest_rating,
             latest_eval_date=latest_eval_date,
             is_present_last_training=is_present_today_training,
@@ -344,6 +470,156 @@ def create_player(
     )
 
 
+# --- Attendance Reset Endpoints ---
+
+@router.get("/attendance/reset/preview", response_model=AttendanceResetPreviewResponse)
+def get_attendance_reset_preview(
+    team_id: Optional[str] = Query(None),
+    event_type: str = Query("TRAINING"),
+    before_date: Optional[str] = Query(None),
+    since_date: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_trainer)
+):
+    """
+    Previews how many attendance records will be affected by a reset.
+    """
+    if team_id and team_id != "ALL":
+        check_player_edit_permission(current_user, team_id, db)
+    else:
+        user_role_str = str(current_user.role.value if hasattr(current_user.role, 'value') else current_user.role).upper()
+        if user_role_str != "ADMIN":
+            raise HTTPException(status_code=403, detail="Nur Administratoren können alle Mannschaften zurücksetzen.")
+
+    query = db.query(PlayerAttendance)
+    if team_id and team_id != "ALL":
+        query = query.join(Player, Player.id == PlayerAttendance.player_id).filter(Player.team_id == team_id)
+    
+    event_type_upper = (event_type or "TRAINING").upper()
+    if event_type_upper != "ALL":
+        query = query.filter(PlayerAttendance.event_type == event_type_upper)
+    
+    if before_date:
+        try:
+            b_str = before_date.replace("Z", "+00:00")
+            if len(b_str) == 10: b_str += "T23:59:59"
+            b_dt = datetime.fromisoformat(b_str)
+            query = query.filter(PlayerAttendance.event_date <= b_dt)
+        except Exception:
+            pass
+
+    if since_date:
+        try:
+            s_str = since_date.replace("Z", "+00:00")
+            if len(s_str) == 10: s_str += "T00:00:00"
+            s_dt = datetime.fromisoformat(s_str)
+            query = query.filter(PlayerAttendance.event_date >= s_dt)
+        except Exception:
+            pass
+
+    total_records = query.count()
+    distinct_players = query.with_entities(PlayerAttendance.player_id).distinct().count() if total_records > 0 else 0
+
+    team_name = None
+    if team_id and team_id != "ALL":
+        tm = db.query(Team).filter(Team.id == team_id).first()
+        if tm:
+            team_name = tm.name
+
+    return AttendanceResetPreviewResponse(
+        count=total_records,
+        player_count=distinct_players,
+        team_id=team_id if team_id != "ALL" else None,
+        team_name=team_name,
+        event_type=event_type_upper
+    )
+
+
+@router.post("/attendance/reset", response_model=AttendanceResetResponse)
+def reset_player_attendance(
+    payload: AttendanceResetPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_trainer)
+):
+    """
+    Resets attendance records filtered by team, event_type, and optional date bounds.
+    """
+    team_id = payload.team_id
+    if team_id and team_id != "ALL":
+        check_player_edit_permission(current_user, team_id, db)
+    else:
+        user_role_str = str(current_user.role.value if hasattr(current_user.role, 'value') else current_user.role).upper()
+        if user_role_str != "ADMIN":
+            raise HTTPException(status_code=403, detail="Nur Administratoren können alle Mannschaften zurücksetzen.")
+
+    query = db.query(PlayerAttendance)
+    if team_id and team_id != "ALL":
+        query = query.join(Player, Player.id == PlayerAttendance.player_id).filter(Player.team_id == team_id)
+    
+    event_type_upper = (payload.event_type or "TRAINING").upper()
+    if event_type_upper != "ALL":
+        query = query.filter(PlayerAttendance.event_type == event_type_upper)
+    
+    if payload.before_date:
+        try:
+            b_str = payload.before_date.replace("Z", "+00:00")
+            if len(b_str) == 10: b_str += "T23:59:59"
+            b_dt = datetime.fromisoformat(b_str)
+            query = query.filter(PlayerAttendance.event_date <= b_dt)
+        except Exception:
+            pass
+
+    if payload.since_date:
+        try:
+            s_str = payload.since_date.replace("Z", "+00:00")
+            if len(s_str) == 10: s_str += "T00:00:00"
+            s_dt = datetime.fromisoformat(s_str)
+            query = query.filter(PlayerAttendance.event_date >= s_dt)
+        except Exception:
+            pass
+
+    attendance_ids = [row[0] for row in query.with_entities(PlayerAttendance.id).all()]
+    deleted_count = len(attendance_ids)
+
+    if deleted_count > 0:
+        chunk_size = 500
+        for i in range(0, len(attendance_ids), chunk_size):
+            chunk = attendance_ids[i:i + chunk_size]
+            db.query(PlayerAttendance).filter(PlayerAttendance.id.in_(chunk)).delete(synchronize_session=False)
+        db.commit()
+
+    team_name = "Alle Mannschaften"
+    if team_id and team_id != "ALL":
+        tm = db.query(Team).filter(Team.id == team_id).first()
+        if tm:
+            team_name = tm.name
+
+    type_label = {
+        "TRAINING": "Trainingsbeteiligungen",
+        "MATCH": "Spielbeteiligungen",
+        "TOURNAMENT": "Turnierbeteiligungen",
+        "ALL": "Alle Beteiligungen"
+    }.get(event_type_upper, f"Beteiligungen ({event_type_upper})")
+
+    try:
+        from models import UserActivityLog, UserActivityType
+        activity = UserActivityLog(
+            user_id=current_user.id,
+            activity_type=UserActivityType.EVENT_DELETED,
+            description=f"{type_label} für '{team_name}' zurückgesetzt ({deleted_count} Einträge gelöscht)."
+        )
+        db.add(activity)
+        db.commit()
+    except Exception:
+        pass
+
+    return AttendanceResetResponse(
+        success=True,
+        deleted_count=deleted_count,
+        message=f"{deleted_count} {type_label} für '{team_name}' wurden erfolgreich zurückgesetzt."
+    )
+
+
 @router.get("/{player_id}", response_model=PlayerResponse)
 def get_player(
     player_id: str,
@@ -359,9 +635,72 @@ def get_player(
         t = db.query(Team).filter(Team.id == player.team_id).first()
         if t: team_name = t.name
 
-    total_att = db.query(PlayerAttendance).filter(PlayerAttendance.player_id == player.id).count()
-    present_att = db.query(PlayerAttendance).filter(PlayerAttendance.player_id == player.id, PlayerAttendance.status == "PRESENT").count()
+    # Load system settings for global attendance_start_date (Stichtag, min. 20.11.2026)
+    min_attendance_date = datetime(2026, 11, 20, 0, 0, 0)
+    sys_settings = db.query(SystemSettings).first()
+    configured_start_date = sys_settings.attendance_start_date if sys_settings else None
+    global_start_date = max(configured_start_date, min_attendance_date) if configured_start_date else min_attendance_date
+
+    SPORT_EVENT_TYPES = ["TRAINING", "INDOOR_TRAINING", "MATCH", "TOURNAMENT"]
+
+    att_base_q = db.query(PlayerAttendance).filter(
+        PlayerAttendance.player_id == player.id,
+        PlayerAttendance.event_type.in_(SPORT_EVENT_TYPES)
+    )
+    if global_start_date:
+        att_base_q = att_base_q.filter(PlayerAttendance.event_date >= global_start_date)
+    total_att = att_base_q.count()
+    present_att = att_base_q.filter(PlayerAttendance.status == "PRESENT").count()
     attendance_rate = round((present_att / total_att) * 100, 1) if total_att > 0 else 100.0
+
+    # Calculate type-specific attendance stats
+    cal_events = []
+    if player.team_id:
+        from sqlalchemy import or_
+        from sqlalchemy.orm import selectinload
+        events_q = db.query(CalendarEvent).options(selectinload(CalendarEvent.teams)).filter(
+            CalendarEvent.event_type.in_(SPORT_EVENT_TYPES),
+            or_(
+                CalendarEvent.teams.any(Team.id == player.team_id),
+                CalendarEvent.team_id == player.team_id
+            )
+        )
+        if global_start_date:
+            events_q = events_q.filter(CalendarEvent.start_time >= global_start_date)
+        cal_events = events_q.all()
+
+    team_counts = {"TRAINING": 0, "INDOOR_TRAINING": 0, "MATCH": 0, "TOURNAMENT": 0, "ALL": 0}
+    for ev in cal_events:
+        ev_t = (ev.event_type or "").upper()
+        if ev_t in team_counts:
+            team_counts[ev_t] += 1
+            team_counts["ALL"] += 1
+    
+    p_present_q = db.query(PlayerAttendance.event_type).filter(
+        PlayerAttendance.player_id == player.id,
+        PlayerAttendance.status == "PRESENT",
+        PlayerAttendance.event_type.in_(SPORT_EVENT_TYPES)
+    )
+    if global_start_date:
+        p_present_q = p_present_q.filter(PlayerAttendance.event_date >= global_start_date)
+    p_present_rows = p_present_q.all()
+    p_present = {"TRAINING": 0, "INDOOR_TRAINING": 0, "MATCH": 0, "TOURNAMENT": 0, "ALL": 0}
+    for (et,) in p_present_rows:
+        et_u = (et or "").upper()
+        if et_u in p_present:
+            p_present[et_u] += 1
+            p_present["ALL"] += 1
+
+    attendance_stats: Dict[str, AttendanceTypeStat] = {}
+    for t_key in ["TRAINING", "INDOOR_TRAINING", "MATCH", "TOURNAMENT", "ALL"]:
+        att_c = p_present.get(t_key, 0)
+        tot_c = max(team_counts.get(t_key, 0), att_c)
+        pct = round((att_c / tot_c) * 100, 1) if tot_c > 0 else 0.0
+        attendance_stats[t_key] = AttendanceTypeStat(
+            attended=att_c,
+            total=tot_c,
+            percentage=pct
+        )
 
     latest_eval = db.query(PlayerEvaluation).filter(PlayerEvaluation.player_id == player.id).order_by(PlayerEvaluation.created_at.desc()).first()
     latest_rating = latest_eval.overall_rating if latest_eval else None
@@ -379,7 +718,9 @@ def get_player(
         team_name=team_name,
         notes=player.notes,
         attendance_rate=attendance_rate,
+        attendance_stats=attendance_stats,
         latest_rating=latest_rating,
+        latest_eval_date=latest_eval.evaluation_date if latest_eval else None,
         created_at=player.created_at
     )
 

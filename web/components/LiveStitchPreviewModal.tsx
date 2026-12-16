@@ -113,30 +113,27 @@ export default function LiveStitchPreviewModal({
     const loadStream = () => {
       if (!isSubscribed) return;
 
-      if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-        videoEl.src = streamUrl;
-        videoEl.muted = true;
-        videoEl.play().then(() => {
-          if (isSubscribed) setVideoStatus('live');
-        }).catch(() => {
-          if (isSubscribed) {
-            setVideoStatus('offline');
-            if (retryTimer) clearTimeout(retryTimer);
-            retryTimer = setTimeout(loadStream, 3500);
-          }
-        });
-      } else if (Hls.isSupported()) {
+      if (Hls.isSupported()) {
         if (hlsRef.current) {
           hlsRef.current.destroy();
           hlsRef.current = null;
         }
 
         const hls = new Hls({
-          manifestLoadingTimeOut: 3000,
-          manifestLoadingMaxRetry: 2,
-          levelLoadingMaxRetry: 2,
-          lowLatencyMode: true,
-          backBufferLength: 20
+          lowLatencyMode: false,
+          liveSyncDurationCount: 3,
+          liveMaxLatencyDurationCount: 20,
+          maxBufferLength: 40,
+          maxMaxBufferLength: 80,
+          backBufferLength: 20,
+          maxBufferHole: 0.5,
+          highBufferWatchdogPeriod: 2,
+          nudgeOffset: 0.2,
+          nudgeMaxRetry: 10,
+          manifestLoadingTimeOut: 6000,
+          manifestLoadingMaxRetry: 5,
+          levelLoadingMaxRetry: 5,
+          fragLoadingMaxRetry: 5,
         });
         hlsRef.current = hls;
 
@@ -152,12 +149,29 @@ export default function LiveStitchPreviewModal({
 
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (!isSubscribed) return;
-          if (data.fatal) {
+          if (!data.fatal) return;
+
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            hls.recoverMediaError();
+            return;
+          }
+
+          setVideoStatus('offline');
+          if (hlsRef.current) {
+            hlsRef.current.destroy();
+            hlsRef.current = null;
+          }
+          if (retryTimer) clearTimeout(retryTimer);
+          retryTimer = setTimeout(loadStream, 3500);
+        });
+      } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+        videoEl.src = streamUrl;
+        videoEl.muted = true;
+        videoEl.play().then(() => {
+          if (isSubscribed) setVideoStatus('live');
+        }).catch(() => {
+          if (isSubscribed) {
             setVideoStatus('offline');
-            if (hlsRef.current) {
-              hlsRef.current.destroy();
-              hlsRef.current = null;
-            }
             if (retryTimer) clearTimeout(retryTimer);
             retryTimer = setTimeout(loadStream, 3500);
           }

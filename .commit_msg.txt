@@ -1,11 +1,11 @@
-release: perf(upload): support thread-safe parallel chunk streaming and multi-stream concurrency (dev: 059ac8f3)
+release: docs: update README.md to reflect current implementation (dev: acd19319)
 
 Letzte Änderungen:
-* perf(upload): support thread-safe parallel chunk streaming and multi-stream concurrency (059ac8f3)
-* remove (854714b0)
-* feat(auth): add Admin API-Key generator & management for MatchTrack-Stitcher (8ef1b5e6)
-* feat(upload): add resumable chunked upload session API with SHA-256 & ffprobe verification for MatchTrack-Stitcher (126afb4c)
-* feat(hls): add cancel/clear-all for HLS conversion queue and auto-clean stale processing tasks (2eee435c)
-* fix(hls): use db_session instead of undefined db in generate_hls_playlist (ae17ab1d)
+* docs: update README.md to reflect current implementation (acd19319)
+* fix: restore generate_sql_dump, upload_to_ftp, run_ftp_backup_job in backup_service (d9d66463)
+* feat: add selective full export/import backup and migration (bb9cf2a5)
+* feat(permissions): add UPLOAD module permission and remove remaining TACTICS references (b52e95c2)
+* chore(tactics): remove Digitale Taktiktafel from frontend navigation, permissions and routes (8dfdfebd)
+* ui(navbar): hide top menu button below 768px and align slide-in drawer header height and close button (18a158d9)
 
-Build-Zeitstempel: 2026-11-10 13:07:22
+Build-Zeitstempel: 2026-12-16 09:38:45

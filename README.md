@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js-14.1-black?style=for-the-badge&logo=next.js" alt="Next.js" />
-  <img src="https://img.shields.io/badge/FastAPI-0.109-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/FastAPI-0.95.2-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
   <img src="https://img.shields.io/badge/TypeScript-5.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/TailwindCSS-3.4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white" alt="TailwindCSS" />
@@ -35,7 +35,8 @@ MatchTrack Online verbindet professionelle Videospielanalyse mit einfacher Teamo
         <li><strong>KI-Laufweg-Heatmaps (YOLOv8):</strong> Automatisches Spielertracking und Laufwege-Visualisierung ohne manuelle Markierung.</li>
         <li><strong>@-Mentions für Spieler:</strong> Szenenkommentare mit Spielern verknüpfen – erscheint automatisch in deren Profil.</li>
         <li><strong>Taktikboard & Squad Drawer:</strong> Interaktive Taktiktafel für Mannschaftsbesprechungen mit Aufstellungsexport.</li>
-        <li><strong>Trainer-Organizer:</strong> Spielpläne via fussball.de importieren, Anwesenheiten erfassen und Termine planen.</li>
+        <li><strong>Live-Streaming & Turnier-Center:</strong> RTMP-Livestreams mit Live-Scoreboard, Sponsoren-Overlays, Stream-Recording & MeinTurnierplan-Integration.</li>
+        <li><strong>Trainer-Organizer:</strong> Spielpläne via fussball.de oder ICS importieren, Anwesenheiten erfassen, Wetter & Schulferien einsehen.</li>
         <li><strong>Smart Sharing & Passwortablauf:</strong> Spielzugriff mit Ablaufzeitpunkt für externe Gäste teilen.</li>
       </ul>
     </td>
@@ -58,14 +59,21 @@ MatchTrack Online verbindet professionelle Videospielanalyse mit einfacher Teamo
 * **Taktisches Zeichnen:** Pfeile, Zonen, Kreise und Freihandzeichnungen direkt auf Standbildern anfertigen und speichern.
 * **Farbanpassungen & Fisheye:** Live-Regler für Helligkeit, Kontrast, Sättigung sowie Korrektur von Objektivkrümmungen.
 
-### 🤖 KI-Erkennung & Spielerprofile
-* **KI-Highlights & Heatmaps:** GPU-/CPU-Worker erkennt automatisch spielrelevante Szenen (Tore, Ecken, Karten) und generiert Heatmaps via YOLOv8.
-* **Spieler-Mentions:** Durch Eingabe von `@` im Kommentarfeld können Spieler markiert werden. Die Szene wird sofort im Spielerprofil unter *Video-Szenen* verlinkt.
-* **Kader- & Anwesenheitsmanagement:** Schnelle Anwesenheitserfassung für Training und Spiele, DFB.net-CSV-Import und PDF-Export.
+### 📡 Live-Streaming & Turnier-Center
+* **RTMP-Livestreaming:** Direkte Übertragung von Spielen inkl. Live-Scoreboard, Sponsoren-Overlays und optionaler Aufnahme (`Stream Recorder`).
+* **Turnier-Integration:** Anbindung an *MeinTurnierplan.de* zur Live-Anzeige von Turnierplänen und Ergebnissen.
+* **Gäste-Freigabe:** Livestreams lassen sich per separatem Link direkt mit Zuschauern teilen.
 
-### 📋 Taktik & Training
+### 🤖 KI-Erkennung & Spielerprofile
+* **KI-Highlights & Heatmaps:** GPU-/CPU-Worker erkennt automatisch spielrelevante Szenen, kalibriert das Spielfeld (`Field Calibration`) und generiert Spieler-Heatmaps via YOLOv8 & Supervision.
+* **Spieler-Mentions:** Durch Eingabe von `@` im Kommentarfeld können Spieler markiert werden. Die Szene wird sofort im Spielerprofil unter *Video-Szenen* verlinkt.
+* **Kader- & Anwesenheitsmanagement:** Schnelle Anwesenheitserfassung für Training und Spiele, DFB.net-CSV-Import, druckbare Spielerberichte sowie Einverständniserklärungen.
+
+### 📅 Trainer-Organizer, Taktik & Training
+* **Spielplan- & Kalender-Import:** Automatischer Import von Spielplänen über *fussball.de* sowie allgemeiner Termine via `.ics`-Dateien.
+* **Kontextdaten & Push:** Integrierte Wettervorhersage, Schulferien-Übersicht und Web-Push-Benachrichtigungen.
 * **Interaktives Taktikboard:** Aufstellungen, Spielsysteme, Animationen, Pfeile und Laufwege auf einem dynamischen Spielfeld vorbereiten.
-* **Übungs- & Trainingsdatenbank:** FT-Graphics Skizzen-Editor für Trainingsübungen inkl. Zeitkontrolle und Schwerpunktfiltern.
+* **Übungs- & Trainingsdatenbank:** Skizzen-Editor für Trainingsübungen inkl. Zeitkontrolle, Schwerpunktfiltern und druckbarem Trainingsplan-Export.
 
 ### 🔒 Sicherheit & Berechtigungen
 * **Rollenbasiertes Rechtesystem:** Flexible Abstufung für *Viewer*, *Trainer*, *TeamAdmin* und *Admin*.
@@ -77,13 +85,13 @@ MatchTrack Online verbindet professionelle Videospielanalyse mit einfacher Teamo
 
 | Schicht | Technologie | Beschreibung |
 | :--- | :--- | :--- |
-| **Frontend** | [Next.js 14](https://nextjs.org/) (React 18) | App Router, Server Components & React.memo Optimierungen |
-| **Styling & UI** | [TailwindCSS](https://tailwindcss.com/) & [Lucide Icons](https://lucide.dev/) | Modernes, responsives Dark-Theme für Desktop & Mobile |
-| **Video & Stream** | [Hls.js](https://github.com/video-dev/hls.js/) & HTML5 Canvas | Adaptive Bitrate Streaming, Hardware-beschleunigtes Zeichnen |
-| **Backend API** | [FastAPI](https://fastapi.tiangolo.com/) (Python 3.10+) | Asynchrones High-Performance REST API Gateway |
-| **Datenbank** | [SQLAlchemy](https://www.sqlalchemy.org/) ORM | Unterstützt SQLite3 (Zero-Config) und MySQL / MariaDB |
-| **KI / Computer Vision** | [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) & [OpenCV](https://opencv.org/) | Spielertracking, Heatmaps & Szenenerkennung |
-| **PWA & Mobile** | Service Worker, Background Sync | Vollwertige Installation auf iOS, Android, Windows & macOS |
+| **Frontend** | [Next.js 14.1](https://nextjs.org/) (React 18) | App Router, Server Components & React.memo Optimierungen |
+| **Styling & UI** | [TailwindCSS 3.4](https://tailwindcss.com/), [Preline UI](https://preline.co/) & [Lucide Icons](https://lucide.dev/) | Modernes, responsives Dark-Theme für Desktop & Mobile |
+| **Video & Stream** | [Hls.js](https://github.com/video-dev/hls.js/), [Video.js](https://videojs.com/), HTML5 Canvas & WebGL | Adaptive Bitrate Streaming, Hardware-beschleunigtes Zeichnen & Fisheye-Korrektur |
+| **Backend API** | [FastAPI 0.95.2](https://fastapi.tiangolo.com/) (Python 3.10+) | Asynchrones High-Performance REST API Gateway |
+| **Datenbank** | [SQLAlchemy 2.0](https://www.sqlalchemy.org/) ORM | Unterstützt SQLite3 (Zero-Config) und MySQL / MariaDB |
+| **KI / Computer Vision** | [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics), [Supervision](https://github.com/roboflow/supervision) & [OpenCV](https://opencv.org/) | Spielertracking, Spielfeld-Kalibrierung & Heatmaps |
+| **PWA & Push** | `@ducanh2912/next-pwa` & `pywebpush` | Installierbare PWA (iOS, Android, Desktop) inkl. Web-Push-Benachrichtigungen |
 
 ---
 
@@ -92,8 +100,8 @@ MatchTrack Online verbindet professionelle Videospielanalyse mit einfacher Teamo
 ### Option 1: Lokale Installation (Entwicklung & Tests)
 ```bash
 # 1. Repository klonen
-git clone https://github.com/soko-grafik/MatchTrackOnline-Release.git
-cd MatchTrackOnline-Release
+git clone https://github.com/soko-grafik/MatchTrackOnline-Public.git
+cd MatchTrackOnline-Public
 
 # 2. Backend starten
 cd backend

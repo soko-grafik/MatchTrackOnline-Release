@@ -43,19 +43,19 @@ export default function FilterBar({
     <div className="space-y-4 my-8">
       {/* Category Chips - Preline Segmented Button Group */}
       {setSelectedCategory && (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
           <span className="hidden sm:flex text-xs font-semibold text-gray-500 dark:text-zinc-400 shrink-0 items-center gap-1.5">
             <Filter className="w-3.5 h-3.5" />
             Kategorie:
           </span>
-          <div className="inline-flex flex-wrap p-1 gap-1 rounded-xl bg-gray-100 border border-gray-200 dark:bg-zinc-900 dark:border-zinc-800">
+          <div className="inline-flex flex-nowrap sm:flex-wrap p-1 gap-1 rounded-xl bg-gray-100 border border-gray-200 dark:bg-zinc-900 dark:border-zinc-800 shrink-0">
             {CATEGORIES.map((cat) => {
               const isSelected = selectedCategory === cat.id;
               return (
                 <button
                   key={cat.id}
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`inline-block rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition-all cursor-pointer ${
+                  className={`inline-block whitespace-nowrap rounded-lg px-3 py-2 sm:py-1.5 text-xs sm:text-sm font-medium transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-white text-gray-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
                       : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/60 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-800/50'

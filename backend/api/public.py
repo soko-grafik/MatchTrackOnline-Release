@@ -3,8 +3,9 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional, Dict, List, Any
 from datetime import datetime, timedelta
+import re
 from db.session import get_db
-from models import Match, SystemSettings
+from models import Match, SystemSettings, LivestreamSponsor
 from core.security import verify_password, create_access_token
 from core.default_legal_texts import get_default_imprint, get_default_privacy, get_default_terms
 
@@ -163,21 +164,21 @@ def get_active_stream_names() -> set:
                         cleaned = raw_name.split("/")[-1]
                         if cleaned:
                             found.add(cleaned)
-                            if cleaned == "osmo4":
+                            if cleaned in ["osmo4", "stream"]:
                                 found.add("cam1")
     except Exception:
         pass
 
     # 2. Fallback: HLS Playlist Ports pruefen
     if not found:
-        for probe_key in ["cam1", "cam2", "stitched", "osmo4"]:
+        for probe_key in ["cam1", "stream", "osmo4"]:
             for probe_url in [f"http://127.0.0.1:8888/live/{probe_key}/index.m3u8", f"http://127.0.0.1:8888/{probe_key}/index.m3u8"]:
                 try:
                     req = urllib.request.Request(probe_url, headers={"User-Agent": "FastAPI"})
                     with urllib.request.urlopen(req, timeout=0.5) as resp:
                         if resp.status == 200:
                             found.add(probe_key)
-                            if probe_key == "osmo4":
+                            if probe_key in ["osmo4", "stream"]:
                                 found.add("cam1")
                             break
                 except Exception:
@@ -186,20 +187,51 @@ def get_active_stream_names() -> set:
     _cached_active_streams = found
     return _cached_active_streams
 
+def extract_youtube_video_id(url: Optional[str]) -> Optional[str]:
+    if not url:
+        return None
+    url = url.strip()
+    if re.match(r"^[a-zA-Z0-9_-]{11}$", url):
+        return url
+    match = re.search(r"(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?|live)\/|.*[?&]v=)|youtu\.be\/)([^\"&?\/\s]{11})", url)
+    return match.group(1) if match else None
+
 class StreamDetail(BaseModel):
     is_live: bool
     name: str
     url: str
+
+class PublicSponsorOut(BaseModel):
+    id: str
+    name: str
+    logo_url: str
+    website_url: Optional[str] = None
+    sort_order: int = 0
 
 class PublicLivestreamOut(BaseModel):
     is_protected: bool
     title: str
     is_live: bool = False
     is_published: bool = False
-    mode: str = "multi_cam"
+    mode: str = "camera"
+    youtube_url: Optional[str] = ""
+    youtube_video_id: Optional[str] = ""
+    buffer_seconds: int = 20
     active_stream_count: int = 0
     active_streams: List[str] = []
     streams: Dict[str, StreamDetail] = {}
+    sponsors_enabled: bool = True
+    sponsors_title: str = "Dieses Turnier wird präsentiert von:"
+    sponsors_speed: int = 25
+    sponsors: List[PublicSponsorOut] = []
+    preview_title: Optional[str] = None
+    preview_description: Optional[str] = None
+    preview_image: Optional[str] = None
+    tournament_enabled: bool = False
+    tournament_id: Optional[str] = None
+    tournament_mode: str = "native"
+    tournament_highlight_team: Optional[str] = None
+    tournament_show_scoreboard: bool = True
 
 class LivestreamVerifyIn(BaseModel):
     password: str
@@ -208,37 +240,64 @@ class LivestreamVerifyIn(BaseModel):
 def get_public_livestream_status(db: Session = Depends(get_db)):
     """
     Oeffentliche Status-Abfrage fuer den Livestream:
-    Liefert Schutz-Status, Titel, Freigabe (is_published), Modus und die einzelnen Streams.
+    Liefert Schutz-Status, Titel, Freigabe (is_published), Modus, YouTube-Infos, Puffer und den Stream.
     """
     settings = db.query(SystemSettings).first()
     is_protected = bool(getattr(settings, "livestream_is_protected", False)) if settings else False
     has_pass = bool(getattr(settings, "livestream_password", None)) if settings else False
     title = (getattr(settings, "livestream_title", None) or "MatchTrack Livestream") if settings else "MatchTrack Livestream"
     is_published = bool(getattr(settings, "livestream_is_published", False)) if settings else False
-    mode = getattr(settings, "livestream_mode", "multi_cam") or "multi_cam"
-    cam1_name = getattr(settings, "livestream_cam1_name", "Kamera 1 (Links)") or "Kamera 1 (Links)"
-    cam2_name = getattr(settings, "livestream_cam2_name", "Kamera 2 (Rechts)") or "Kamera 2 (Rechts)"
+    raw_mode = getattr(settings, "livestream_mode", "camera") or "camera"
+    mode = "youtube" if raw_mode == "youtube" else "camera"
+    
+    youtube_url = (getattr(settings, "livestream_youtube_url", None) or "") if settings else ""
+    youtube_video_id = extract_youtube_video_id(youtube_url) or ""
+
+    raw_buf = int(getattr(settings, "livestream_stitch_delay", 20) or 20) if settings else 20
+    buffer_seconds = 20 if raw_buf < 10 else raw_buf
+    cam1_name = getattr(settings, "livestream_cam1_name", "Kamera (Live)") or "Kamera (Live)"
 
     active_set = get_active_stream_names()
-    cam1_live = ("cam1" in active_set) or ("osmo4" in active_set)
-    cam2_live = "cam2" in active_set
-    stitched_live = "stitched" in active_set
+    cam_live = ("cam1" in active_set) or ("osmo4" in active_set) or ("stream" in active_set)
 
-    is_live = False
-    if mode == "stitched":
-        is_live = stitched_live or (cam1_live and cam2_live)
+    if mode == "youtube":
+        is_live = bool(youtube_video_id)
     else:
-        is_live = cam1_live or cam2_live
+        is_live = cam_live
 
-    cam1_url = "/live/osmo4/index.m3u8" if ("osmo4" in active_set and "cam1" not in active_set) else "/live/cam1/index.m3u8"
+    cam_url = "/live/osmo4/index.m3u8" if ("osmo4" in active_set and "cam1" not in active_set) else "/live/cam1/index.m3u8"
 
     streams = {
-        "cam1": StreamDetail(is_live=cam1_live, name=cam1_name, url=cam1_url),
-        "cam2": StreamDetail(is_live=cam2_live, name=cam2_name, url="/live/cam2/index.m3u8"),
-        "stitched": StreamDetail(is_live=stitched_live, name="Panorama (Gestitcht)", url="/live/stitched/index.m3u8")
+        "cam1": StreamDetail(is_live=cam_live, name=cam1_name, url=cam_url),
+        "stream": StreamDetail(is_live=cam_live, name=cam1_name, url=cam_url)
     }
 
     active_keys = [k for k, v in streams.items() if v.is_live]
+
+    sponsors_enabled = bool(getattr(settings, "livestream_sponsors_enabled", True)) if settings else True
+    sponsors_title = (getattr(settings, "livestream_sponsors_title", None) or "Dieses Turnier wird präsentiert von:") if settings else "Dieses Turnier wird präsentiert von:"
+    sponsors_speed = int(getattr(settings, "livestream_sponsors_speed", 25) or 25) if settings else 25
+
+    active_sponsors: List[PublicSponsorOut] = []
+    if sponsors_enabled:
+        s_list = db.query(LivestreamSponsor).filter(LivestreamSponsor.is_active == True).order_by(LivestreamSponsor.sort_order.asc(), LivestreamSponsor.created_at.asc()).all()
+        active_sponsors = [
+            PublicSponsorOut(
+                id=s.id,
+                name=s.name,
+                logo_url=s.logo_url,
+                website_url=s.website_url,
+                sort_order=s.sort_order or 0
+            ) for s in s_list
+        ]
+
+    from services.meinturnierplan_service import extract_tournament_id
+    tournament_enabled = bool(getattr(settings, "livestream_tournament_enabled", False)) if settings else False
+    raw_tournament_url = (getattr(settings, "livestream_tournament_url", None) or "") if settings else ""
+    tournament_id = extract_tournament_id(raw_tournament_url)
+    tournament_mode = (getattr(settings, "livestream_tournament_mode", "native") or "native") if settings else "native"
+    tournament_highlight_team = (getattr(settings, "livestream_tournament_highlight_team", None) or None) if settings else None
+    tournament_show_scoreboard = bool(getattr(settings, "livestream_tournament_show_scoreboard", True)) if settings else True
 
     return {
         "is_protected": is_protected and has_pass,
@@ -246,10 +305,84 @@ def get_public_livestream_status(db: Session = Depends(get_db)):
         "is_live": is_live,
         "is_published": is_published,
         "mode": mode,
+        "youtube_url": youtube_url,
+        "youtube_video_id": youtube_video_id,
+        "buffer_seconds": buffer_seconds,
         "active_stream_count": len(active_keys),
         "active_streams": active_keys,
-        "streams": streams
+        "streams": streams,
+        "sponsors_enabled": sponsors_enabled,
+        "sponsors_title": sponsors_title,
+        "sponsors_speed": sponsors_speed,
+        "sponsors": active_sponsors,
+        "preview_title": getattr(settings, "livestream_preview_title", None) if settings else None,
+        "preview_description": getattr(settings, "livestream_preview_description", None) if settings else None,
+        "preview_image": getattr(settings, "livestream_preview_image", None) if settings else None,
+        "tournament_enabled": tournament_enabled and bool(tournament_id),
+        "tournament_id": tournament_id,
+        "tournament_mode": tournament_mode,
+        "tournament_highlight_team": tournament_highlight_team,
+        "tournament_show_scoreboard": tournament_show_scoreboard
     }
+
+@router.get("/livestream/tournament")
+def get_public_livestream_tournament(db: Session = Depends(get_db)):
+    """
+    Liefert gecachte Live-Tabellen, Spielplan und aktuelles Spiel von MeinTurnierplan.de.
+    """
+    from services.meinturnierplan_service import extract_tournament_id, fetch_tournament_data
+
+    settings = db.query(SystemSettings).first()
+    enabled = bool(getattr(settings, "livestream_tournament_enabled", False)) if settings else False
+    raw_url = (getattr(settings, "livestream_tournament_url", None) or "") if settings else ""
+    tid = extract_tournament_id(raw_url)
+
+    if not enabled or not tid:
+        return {"enabled": False, "data": None}
+
+    mode = (getattr(settings, "livestream_tournament_mode", "iframe") or "iframe") if settings else "iframe"
+    highlight_team = (getattr(settings, "livestream_tournament_highlight_team", None) or None) if settings else None
+    show_scoreboard = bool(getattr(settings, "livestream_tournament_show_scoreboard", True)) if settings else True
+
+    iframe_urls = {
+        "table": f"https://www.meinturnierplan.de/displayTable.php?id={tid}",
+        "matches": f"https://www.meinturnierplan.de/displayMatches.php?id={tid}",
+        "overview": f"https://www.meinturnierplan.de/showit.php?id={tid}",
+    }
+
+    # Im iFrame-Modus (Standard) direkt URLs liefern ohne serverseitigen CloudFront-Abruf
+    if mode == "iframe":
+        return {
+            "enabled": True,
+            "mode": "iframe",
+            "highlight_team": highlight_team,
+            "show_scoreboard": show_scoreboard,
+            "data": None,
+            "error": None,
+            "iframe_urls": iframe_urls,
+        }
+
+    try:
+        data = fetch_tournament_data(tid)
+        return {
+            "enabled": True,
+            "mode": mode,
+            "highlight_team": highlight_team,
+            "show_scoreboard": show_scoreboard,
+            "data": data,
+            "error": None,
+            "iframe_urls": iframe_urls,
+        }
+    except Exception as exc:
+        return {
+            "enabled": True,
+            "mode": mode,
+            "highlight_team": highlight_team,
+            "show_scoreboard": show_scoreboard,
+            "data": None,
+            "error": str(exc),
+            "iframe_urls": iframe_urls,
+        }
 
 @router.post("/livestream/verify")
 def verify_livestream_password(data: LivestreamVerifyIn, db: Session = Depends(get_db)):

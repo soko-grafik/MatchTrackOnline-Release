@@ -67,7 +67,7 @@ export default function InstallPrompt() {
   if (!isVisible) return null;
 
   return (
-    <div className="fixed bottom-6 left-6 right-6 md:left-auto md:right-8 md:w-96 z-[100] animate-in slide-in-from-bottom-8 duration-500">
+    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-4 right-4 md:left-auto md:right-8 md:w-96 z-[100] animate-in slide-in-from-bottom-8 duration-500">
       <div className="bg-[#18181b] border border-zinc-800 rounded-3xl shadow-2xl overflow-hidden p-5 flex flex-col gap-4">
         <div className="flex items-start justify-between gap-4">
           <div className="w-12 h-12 rounded-2xl bg-blue-500/10 flex items-center justify-center text-blue-500 shrink-0">
@@ -81,7 +81,8 @@ export default function InstallPrompt() {
           </div>
           <button 
             onClick={handleDismiss}
-            className="p-1 text-zinc-500 hover:text-white transition-colors"
+            className="flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 -mt-2 p-2.5 text-zinc-500 hover:text-white transition-colors rounded-xl"
+            aria-label="Schließen"
           >
             <X className="w-5 h-5" />
           </button>

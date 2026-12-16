@@ -40,3 +40,4 @@ beautifulsoup4
 requests
 pywebpush==2.4.0
 scipy
+Pillow>=9.0.0

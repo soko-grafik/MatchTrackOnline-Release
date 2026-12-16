@@ -1889,9 +1889,22 @@ const ExerciseSketchEditor = forwardRef<ExerciseSketchEditorHandle, ExerciseSket
                 ref={canvasRef}
                 width={canvasWidth}
                 height={canvasHeight}
-                onMouseDown={handleCanvasMouseDown}
-                onMouseMove={handleCanvasMouseMove}
-                onMouseUp={handleCanvasMouseUp}
+                onPointerDown={(e) => {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {}
+                  handleCanvasMouseDown(e);
+                }}
+                onPointerMove={handleCanvasMouseMove}
+                onPointerUp={(e) => {
+                  try {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    }
+                  } catch {}
+                  handleCanvasMouseUp(e);
+                }}
+                onPointerCancel={handleCanvasMouseUp}
                 className={`w-full ${
                   isLandscape
                     ? 'aspect-[3/2] max-w-[960px] max-h-[min(540px,56vh)]'

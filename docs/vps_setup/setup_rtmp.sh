@@ -55,7 +55,7 @@ rtmp {
             hls on;
             hls_path /var/www/matchtrack/live/hls;
             hls_fragment 2s;
-            hls_playlist_length 10s;
+            hls_playlist_length 30s;
             hls_nested on;
         }
     }

@@ -126,8 +126,11 @@ os.makedirs(os.path.join(UPLOAD_DIR, "avatars"), exist_ok=True)
 os.makedirs(os.path.join(UPLOAD_DIR, "thumbnails"), exist_ok=True)
 os.makedirs(os.path.join(UPLOAD_DIR, "diagrams"), exist_ok=True)
 os.makedirs(os.path.join(UPLOAD_DIR, "tactics"), exist_ok=True)
+os.makedirs(os.path.join(UPLOAD_DIR, "sponsors"), exist_ok=True)
+os.makedirs(os.path.join(UPLOAD_DIR, "preview"), exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 app.mount("/backend/uploads", StaticFiles(directory=UPLOAD_DIR), name="backend_uploads")
+app.mount("/api/uploads", StaticFiles(directory=UPLOAD_DIR), name="api_uploads")
 
 
 # Wir registrieren die Router ohne Pfad-Präfix hier, da wir das im Gateway steuern
@@ -149,15 +152,22 @@ app.include_router(ai.router, prefix="/ai", tags=["AI Assistant"])
 app.include_router(public.router, prefix="/public", tags=["Public"])
 
 import asyncio
-from services.notification_service import check_and_send_event_reminders, check_and_send_birthday_reminders
+from services.notification_service import (
+    check_and_send_event_reminders,
+    check_and_send_birthday_reminders,
+    check_and_send_weather_warnings,
+    check_and_send_weekly_weather_report,
+)
 
 async def push_reminder_background_loop():
-    """Background task running every 60s to dispatch upcoming event & birthday push notifications."""
+    """Background task running every 60s to dispatch upcoming event & birthday push notifications and DWD weather warnings."""
     while True:
         try:
             db = SessionLocal()
             check_and_send_event_reminders(db)
             check_and_send_birthday_reminders(db)
+            check_and_send_weather_warnings(db)
+            check_and_send_weekly_weather_report(db)
             db.close()
         except Exception as e:
             print(f"Error in push_reminder_background_loop: {e}")

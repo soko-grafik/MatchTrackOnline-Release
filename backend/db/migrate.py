@@ -118,14 +118,53 @@ MIGRATION_COLUMNS = [
     ("system_settings", "livestream_is_protected", "BOOLEAN DEFAULT 0"),
     ("system_settings", "livestream_password", "VARCHAR(255)"),
     ("system_settings", "livestream_title", "VARCHAR(255) DEFAULT 'MatchTrack Livestream'"),
-    ("system_settings", "livestream_mode", "VARCHAR(30) DEFAULT 'multi_cam'"),
+    ("system_settings", "livestream_mode", "VARCHAR(30) DEFAULT 'camera'"),
+    ("system_settings", "livestream_youtube_url", "VARCHAR(500)"),
     ("system_settings", "livestream_is_published", "BOOLEAN DEFAULT 0"),
     ("system_settings", "livestream_cam1_name", "VARCHAR(100) DEFAULT 'Kamera 1 (Links)'"),
     ("system_settings", "livestream_cam2_name", "VARCHAR(100) DEFAULT 'Kamera 2 (Rechts)'"),
     ("system_settings", "livestream_stitch_delay", "INTEGER DEFAULT 8"),
     ("system_settings", "livestream_stitch_config", "JSON"),
     ("system_settings", "livestream_save_recording", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "livestream_sponsors_enabled", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "livestream_sponsors_title", "VARCHAR(255) DEFAULT 'Dieses Turnier wird präsentiert von:'"),
+    ("system_settings", "livestream_sponsors_speed", "INTEGER DEFAULT 25"),
+    ("system_settings", "livestream_preview_title", "VARCHAR(255) NULL"),
+    ("system_settings", "livestream_preview_description", "VARCHAR(500) NULL"),
+    ("system_settings", "livestream_preview_image", "VARCHAR(255) NULL"),
+    ("system_settings", "livestream_tournament_enabled", "BOOLEAN DEFAULT 0"),
+    ("system_settings", "livestream_tournament_url", "VARCHAR(500) NULL"),
+    ("system_settings", "livestream_tournament_mode", "VARCHAR(20) DEFAULT 'native'"),
+    ("system_settings", "livestream_tournament_highlight_team", "VARCHAR(100) NULL"),
+    ("system_settings", "livestream_tournament_show_scoreboard", "BOOLEAN DEFAULT 1"),
+    ("livestream_sponsors", "name", "VARCHAR(100)"),
+    ("livestream_sponsors", "logo_url", "VARCHAR(500)"),
+    ("livestream_sponsors", "website_url", "VARCHAR(500)"),
+    ("livestream_sponsors", "is_active", "BOOLEAN DEFAULT 1"),
+    ("livestream_sponsors", "sort_order", "INTEGER DEFAULT 0"),
+    ("livestream_sponsors", "created_at", "DATETIME"),
     ("livestream_recordings", "save_permanently", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "weather_enabled", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "weather_location_name", "VARCHAR(255) DEFAULT 'Vereinsgelände'"),
+    ("system_settings", "weather_address", "VARCHAR(255) DEFAULT ''"),
+    ("system_settings", "weather_city", "VARCHAR(100) DEFAULT ''"),
+    ("system_settings", "weather_postal_code", "VARCHAR(20) DEFAULT ''"),
+    ("system_settings", "weather_latitude", "FLOAT DEFAULT 52.52"),
+    ("system_settings", "weather_longitude", "FLOAT DEFAULT 13.41"),
+    ("system_settings", "weather_warning_enabled", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "weather_temp_threshold", "FLOAT DEFAULT 5.0"),
+    ("system_settings", "weather_wind_threshold", "FLOAT DEFAULT 50.0"),
+    ("system_settings", "weather_warn_rain", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "weather_warn_snow", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "weather_notify_push", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "weather_notify_email", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "weather_weekly_report_enabled", "BOOLEAN DEFAULT 1"),
+    ("system_settings", "weather_weekly_report_time", "VARCHAR(10) DEFAULT '07:00'"),
+    ("system_settings", "weather_weekly_report_recipients", "VARCHAR(500) DEFAULT 'trainers'"),
+    ("system_settings", "weather_weekly_report_sent_at", "DATETIME"),
+    ("system_settings", "attendance_start_date", "DATETIME"),
+    ("system_settings", "attendance_default_type", "VARCHAR(50) DEFAULT 'TRAINING'"),
+    ("system_settings", "attendance_slide_interval", "INTEGER DEFAULT 2"),
     ("system_settings", "updated_at", "DATETIME"),
 
     # Table: training_exercises
@@ -150,6 +189,8 @@ MIGRATION_COLUMNS = [
     ("calendar_events", "fussball_de_match_id", "VARCHAR(100)"),
     ("calendar_events", "training_session_id", "INTEGER"),
     ("calendar_events", "created_by_user_id", "VARCHAR(50)"),
+    ("calendar_events", "weather_warning_sent_at", "DATETIME"),
+    ("calendar_events", "weather_cached_data", "JSON"),
 
     # Table: players
     ("players", "birthday_notified_at", "DATETIME"),
@@ -279,10 +320,30 @@ def run_migrations(engine=None):
         try:
             with engine.connect() as conn:
                 conn.execute(text("SET FOREIGN_KEY_CHECKS=1;"))
-                conn.execute(text("ALTER TABLE `training_exercises` MODIFY `thumbnail_path` LONGTEXT NULL;"))
-                conn.execute(text("ALTER TABLE `tactics_boards` MODIFY `thumbnail_path` LONGTEXT NULL;"))
-                conn.execute(text("ALTER TABLE `matches` MODIFY `thumbnail_path` LONGTEXT NULL;"))
-                conn.execute(text("ALTER TABLE `player_evaluations` MODIFY `evaluation_date` DATETIME NULL;"))
+                alter_checks = [
+                    ("training_exercises", "thumbnail_path", "longtext", "ALTER TABLE `training_exercises` MODIFY `thumbnail_path` LONGTEXT NULL;"),
+                    ("tactics_boards", "thumbnail_path", "longtext", "ALTER TABLE `tactics_boards` MODIFY `thumbnail_path` LONGTEXT NULL;"),
+                    ("matches", "thumbnail_path", "longtext", "ALTER TABLE `matches` MODIFY `thumbnail_path` LONGTEXT NULL;"),
+                ]
+                for tbl, col, expected_type, alter_sql in alter_checks:
+                    row = conn.execute(
+                        text(
+                            "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS "
+                            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tbl AND COLUMN_NAME = :col"
+                        ),
+                        {"tbl": tbl, "col": col},
+                    ).fetchone()
+                    if row and str(row[0]).lower() != expected_type:
+                        conn.execute(text(alter_sql))
+
+                eval_row = conn.execute(
+                    text(
+                        "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'player_evaluations' AND COLUMN_NAME = 'evaluation_date'"
+                    )
+                ).fetchone()
+                if eval_row and str(eval_row[0]).upper() != "YES":
+                    conn.execute(text("ALTER TABLE `player_evaluations` MODIFY `evaluation_date` DATETIME NULL;"))
                 conn.commit()
         except Exception:
             pass
@@ -402,6 +463,8 @@ def run_migrations(engine=None):
         os.makedirs(os.path.join(new_uploads, "thumbnails"), exist_ok=True)
         os.makedirs(os.path.join(new_uploads, "diagrams"), exist_ok=True)
         os.makedirs(os.path.join(new_uploads, "recordings"), exist_ok=True)
+        os.makedirs(os.path.join(new_uploads, "sponsors"), exist_ok=True)
+        os.makedirs(os.path.join(new_uploads, "preview"), exist_ok=True)
 
         if os.path.exists(old_uploads) and not os.path.islink(old_uploads):
             for root, dirs, files in os.walk(old_uploads):

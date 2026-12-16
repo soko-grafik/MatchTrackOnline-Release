@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { usePathname } from 'next/navigation';
 import {
   LogOut,
   User as UserIcon,
@@ -24,8 +25,8 @@ import {
   History,
   Sparkles,
   RotateCw,
-  Presentation,
-  Scale
+  Scale,
+  Radio
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -35,7 +36,20 @@ import { getMediaUrl, checkSystemUpdates, applySystemUpdates, getSystemUpdateSta
 
 export default function Navbar() {
   const { user, logout } = useAuth();
+  const pathname = usePathname();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (user) {
+      document.body.classList.add('has-mobile-bottom-nav');
+    } else {
+      document.body.classList.remove('has-mobile-bottom-nav');
+    }
+    return () => {
+      document.body.classList.remove('has-mobile-bottom-nav');
+    };
+  }, [user]);
   const [pwaPrompt, setPwaPrompt] = useState<any>(null);
   const [canInstallPwa, setCanInstallPwa] = useState(false);
 
@@ -190,9 +204,8 @@ export default function Navbar() {
   const userRole = user?.role?.toUpperCase() || '';
   const isAdmin = userRole === 'ADMIN';
   const isTeamAdmin = userRole === 'TEAM_ADMIN';
-  const canUpload = isAdmin;
-
   const perms = (user as any)?.module_permissions || {};
+  const canUpload = isAdmin || perms['UPLOAD'] === true;
   const isDefaultNo = userRole === 'VIEWER';
 
   const hasModule = (mod: string) => {
@@ -227,16 +240,16 @@ export default function Navbar() {
       show: hasModule('MATCHES'),
     },
     {
+      label: isAdmin ? "Livestream & Regie" : "Livestream",
+      icon: Radio,
+      href: "/live",
+      show: true,
+    },
+    {
       label: "Trainingsplan & Übungen",
       icon: Dumbbell,
       href: "/training",
       show: hasModule('TRAINING'),
-    },
-    {
-      label: "Digitale Taktiktafel",
-      icon: Presentation,
-      href: "/tactics",
-      show: hasModule('TACTICS'),
     },
     {
       label: "Profil & Einstellungen",
@@ -292,7 +305,7 @@ export default function Navbar() {
                 <button
                   type="button"
                   onClick={() => setIsDrawerOpen(true)}
-                  className="rounded-xl p-2.5 bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-700 hover:text-gray-900 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 active:scale-95 transition-all shadow-xs"
+                  className="hidden md:inline-flex items-center justify-center rounded-xl p-2.5 bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-700 hover:text-gray-900 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 active:scale-95 transition-all shadow-xs"
                   aria-label="Menü öffnen"
                 >
                   <Menu className="w-6 h-6" />
@@ -379,29 +392,30 @@ export default function Navbar() {
           isDrawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex flex-col h-full justify-between">
-          <div className="flex flex-col flex-1 overflow-y-auto">
-            {/* Drawer Header */}
-            <div className="h-16 flex items-center justify-between px-6 border-b border-gray-200 dark:border-zinc-800">
-              <Link href="/" className="flex items-center gap-2" onClick={() => setIsDrawerOpen(false)}>
-                <Image
-                  src="/logo_light_wide_full.png"
-                  alt="MatchTracker Logo"
-                  width={130}
-                  height={30}
-                  className="object-contain h-4 max-h-[1rem] w-auto"
-                  priority
-                />
-              </Link>
-              <button
-                type="button"
-                onClick={() => setIsDrawerOpen(false)}
-                className="rounded-lg p-1.5 bg-gray-100 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        <div className="flex flex-col h-full">
+          {/* Drawer Header (fixed h-16 matching page header) */}
+          <div className="h-16 shrink-0 flex items-center justify-between px-4 sm:px-6 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
+            <Link href="/" className="flex items-center gap-2 min-w-0" onClick={() => setIsDrawerOpen(false)}>
+              <Image
+                src="/logo_light_wide_full.png"
+                alt="MatchTracker Logo"
+                width={130}
+                height={30}
+                className="object-contain h-5 w-auto"
+                priority
+              />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setIsDrawerOpen(false)}
+              className="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-xl bg-gray-100 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-600 dark:text-zinc-300 hover:bg-gray-200 dark:hover:bg-zinc-800 hover:text-gray-900 dark:hover:text-white active:scale-95 transition-all"
+              aria-label="Menü schließen"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
+          <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
             {/* Drawer User Profile (At top before menu) */}
             {user && (
               <div className="p-4 border-b border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-900/40">
@@ -449,7 +463,7 @@ export default function Navbar() {
           </div>
 
           {/* Drawer Footer (PWA Install & Build Info) */}
-          <div className="p-4 border-t border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-center space-y-3">
+          <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-center space-y-3">
             {canInstallPwa && (
               <button
                 onClick={handleInstallPwa}
@@ -492,8 +506,8 @@ export default function Navbar() {
 
       {/* --- Changelog Modal --- */}
       {isChangelogModalOpen && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <History className="w-4 h-4 text-primary" />
@@ -501,7 +515,8 @@ export default function Navbar() {
               </h3>
               <button
                 onClick={() => setIsChangelogModalOpen(false)}
-                className="text-zinc-400 hover:text-white text-lg font-bold"
+                className="flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2 rounded-xl text-zinc-400 hover:text-white text-2xl font-bold"
+                aria-label="Schließen"
               >
                 &times;
               </button>
@@ -558,8 +573,8 @@ export default function Navbar() {
 
       {/* --- Admin System Update Modal --- */}
       {isUpdateModalOpen && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <RefreshCw className={`w-4 h-4 text-primary ${updateStep === 'CHECKING' || updateStep === 'APPLYING' ? 'animate-spin' : ''}`} />
@@ -685,6 +700,50 @@ export default function Navbar() {
             )}
           </div>
         </div>
+      )}
+      {/* Mobile Bottom Navigation Bar */}
+      {user && (
+        <nav
+          aria-label="Mobile Navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-t border-gray-200 dark:border-zinc-800 pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid grid-cols-5 h-16 items-center px-1">
+            {[
+              { label: 'Home', icon: LayoutGrid, href: '/', show: true },
+              { label: 'Termine', icon: CalendarIcon, href: '/organizer', show: hasModule('ORGANIZER') },
+              { label: 'Kader', icon: Users, href: '/players', show: hasModule('PLAYERS') },
+              { label: 'Spiele', icon: Video, href: '/matches', show: hasModule('MATCHES') },
+            ]
+              .filter((item) => item.show)
+              .map((item) => {
+                const Icon = item.icon;
+                const isActive = item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`flex flex-col items-center justify-center gap-1 min-h-[48px] rounded-xl transition-colors active:scale-95 ${
+                      isActive
+                        ? 'text-primary font-bold'
+                        : 'text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : ''}`} />
+                    <span className="text-[10px] leading-none truncate max-w-full px-1">{item.label}</span>
+                  </Link>
+                );
+              })}
+            <button
+              type="button"
+              onClick={() => setIsDrawerOpen(true)}
+              className="flex flex-col items-center justify-center gap-1 min-h-[48px] rounded-xl text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white transition-colors active:scale-95"
+              aria-label="Alle Menüs öffnen"
+            >
+              <Menu className="w-5 h-5" />
+              <span className="text-[10px] leading-none">Menü</span>
+            </button>
+          </div>
+        </nav>
       )}
     </>
   );

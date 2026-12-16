@@ -263,13 +263,50 @@ class SystemSettings(Base):
     livestream_is_protected = Column(Boolean, default=False)
     livestream_password = Column(String(255), nullable=True)
     livestream_title = Column(String(255), default="MatchTrack Livestream")
-    livestream_mode = Column(String(30), default="multi_cam")  # "multi_cam" | "stitched"
+    livestream_mode = Column(String(30), default="camera")  # "camera" | "youtube" (legacy: "multi_cam", "stitched")
+    livestream_youtube_url = Column(String(500), nullable=True)
     livestream_is_published = Column(Boolean, default=False)
-    livestream_cam1_name = Column(String(100), default="Kamera 1 (Links)")
+    livestream_cam1_name = Column(String(100), default="Kamera 1 (Hauptkamera)")
     livestream_cam2_name = Column(String(100), default="Kamera 2 (Rechts)")
-    livestream_stitch_delay = Column(Integer, default=8)
+    livestream_stitch_delay = Column(Integer, default=20)
     livestream_stitch_config = Column(JSON, default=dict, nullable=True)
     livestream_save_recording = Column(Boolean, default=True)
+    livestream_sponsors_enabled = Column(Boolean, default=True)
+    livestream_sponsors_title = Column(String(255), default="Dieses Turnier wird präsentiert von:")
+    livestream_sponsors_speed = Column(Integer, default=25)
+    livestream_preview_title = Column(String(255), nullable=True)
+    livestream_preview_description = Column(String(500), nullable=True)
+    livestream_preview_image = Column(String(255), nullable=True)
+    livestream_tournament_enabled = Column(Boolean, default=False)
+    livestream_tournament_url = Column(String(500), nullable=True)
+    livestream_tournament_mode = Column(String(20), default="native")  # "native" | "iframe"
+    livestream_tournament_highlight_team = Column(String(100), nullable=True)
+    livestream_tournament_show_scoreboard = Column(Boolean, default=True)
+
+    # Weather / DWD Open Data Settings
+    weather_enabled = Column(Boolean, default=True)
+    weather_location_name = Column(String(255), nullable=True, default="Vereinsgelände")
+    weather_address = Column(String(255), nullable=True, default="")
+    weather_city = Column(String(100), nullable=True, default="")
+    weather_postal_code = Column(String(20), nullable=True, default="")
+    weather_latitude = Column(Float, nullable=True, default=52.52)
+    weather_longitude = Column(Float, nullable=True, default=13.41)
+    weather_warning_enabled = Column(Boolean, default=True)
+    weather_temp_threshold = Column(Float, default=5.0)
+    weather_wind_threshold = Column(Float, default=50.0)
+    weather_warn_rain = Column(Boolean, default=True)
+    weather_warn_snow = Column(Boolean, default=True)
+    weather_notify_push = Column(Boolean, default=True)
+    weather_notify_email = Column(Boolean, default=True)
+    weather_weekly_report_enabled = Column(Boolean, default=True)
+    weather_weekly_report_time = Column(String(10), default="07:00")
+    weather_weekly_report_recipients = Column(String(500), default="trainers")
+    weather_weekly_report_sent_at = Column(DateTime, nullable=True)
+
+    # Attendance Statistics & Display Defaults
+    attendance_start_date = Column(DateTime, nullable=True)  # Globaler Stichtag: Einheiten/Spiele davor werden ignoriert
+    attendance_default_type = Column(String(50), default="TRAINING")  # Standard-Typ oder 'SLIDE'
+    attendance_slide_interval = Column(Integer, default=2)  # In Sekunden (z. B. 2s)
 
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -351,7 +388,7 @@ class CalendarEvent(Base):
     __tablename__ = "calendar_events"
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     title = Column(String(255), index=True, nullable=False)
-    event_type = Column(String(50), default="TRAINING", nullable=False)  # MATCH, TRAINING, MEETING, EVENT, EDUCATION, CLUB_EVENT, COACH_MEETING
+    event_type = Column(String(50), default="TRAINING", nullable=False)  # MATCH, TRAINING, INDOOR_TRAINING, TOURNAMENT, MEETING, EVENT, EDUCATION, CLUB_EVENT, COACH_MEETING
     start_time = Column(DateTime, nullable=False)
     end_time = Column(DateTime, nullable=False)
     location = Column(String(255), nullable=True)
@@ -365,6 +402,8 @@ class CalendarEvent(Base):
     # re-sending for the whole reminder window; re-arms automatically if the event
     # is moved to a later date (see check_and_send_event_reminders).
     reminder_sent_at = Column(DateTime, nullable=True)
+    weather_warning_sent_at = Column(DateTime, nullable=True)
+    weather_cached_data = Column(JSON, nullable=True)
     notes = Column(String(2000), nullable=True)
     external_url = Column(String(1000), nullable=True)
     created_by_user_id = Column(String(50), ForeignKey("users.id"), nullable=True)
@@ -448,7 +487,7 @@ class PlayerAttendance(Base):
     player_id = Column(String(50), ForeignKey("players.id", ondelete="CASCADE"), nullable=False)
     event_id = Column(Integer, ForeignKey("calendar_events.id", ondelete="SET NULL"), nullable=True)
     event_date = Column(DateTime, nullable=False, default=datetime.utcnow)
-    event_type = Column(String(50), default="TRAINING", nullable=False) # TRAINING, MATCH
+    event_type = Column(String(50), default="TRAINING", nullable=False) # TRAINING, INDOOR_TRAINING, MATCH, TOURNAMENT
     status = Column(String(50), default="PRESENT", nullable=False) # PRESENT, ABSENT, EXCUSED
     absence_reason = Column(String(50), nullable=True) # KRANKHEIT, PRIVATES, VERLETZUNG, SONSTIGES
     notes = Column(String(500), nullable=True)
@@ -660,5 +699,17 @@ class ApiKey(Base):
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
     user = relationship("User", backref="api_keys")
+
+
+class LivestreamSponsor(Base):
+    __tablename__ = "livestream_sponsors"
+
+    id = Column(String(50), primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    logo_url = Column(String(500), nullable=False)
+    website_url = Column(String(500), nullable=True)
+    is_active = Column(Boolean, default=True)
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
 

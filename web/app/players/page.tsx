@@ -8,10 +8,11 @@ import ConfirmModal from '@/components/ConfirmModal';
 import AlertDialog from '@/components/AlertDialog';
 import { 
   Users, UserPlus, Upload, Search, Filter, MoveRight, 
-  Trash2, Edit3, Shield, Star, Calendar, ArrowUpDown, Check, FileSpreadsheet, Eye, Gift, Printer, Download, MoreVertical
+  Trash2, Edit3, Shield, Star, Calendar, ArrowUpDown, Check, FileSpreadsheet, Eye, Gift, Printer, Download, MoreVertical, RotateCcw
 } from 'lucide-react';
-import { getPlayers, createPlayer, updatePlayer, deletePlayer, transferPlayerTeam, importDfbCsv, getTeams, getMyTeams, syncBirthdaysToOrganizer, getMediaUrl } from '@/services/api';
+import { getPlayers, createPlayer, updatePlayer, deletePlayer, transferPlayerTeam, importDfbCsv, getTeams, getMyTeams, syncBirthdaysToOrganizer, getMediaUrl, getCalendarEvents, getSystemSettings } from '@/services/api';
 import PrintableConsentModal from '@/components/PrintableConsentModal';
+import ResetAttendanceModal from '@/components/ResetAttendanceModal';
 import { useToast } from '@/contexts/ToastContext';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -28,6 +29,50 @@ export default function PlayersPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [isConsentModalOpen, setIsConsentModalOpen] = useState(false);
+
+  // Attendance Type, Period & Auto-Slide State
+  const [displayEventType, setDisplayEventType] = useState<'TRAINING' | 'INDOOR_TRAINING' | 'MATCH' | 'TOURNAMENT' | 'ALL'>('TRAINING');
+  const [isAutoSlide, setIsAutoSlide] = useState(false);
+  const [slideInterval, setSlideInterval] = useState(2);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [selectedPeriod, setSelectedPeriod] = useState<string>('ALL');
+  const [teamEvents, setTeamEvents] = useState<any[]>([]);
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+
+  const slideTypes: ('TRAINING' | 'INDOOR_TRAINING' | 'MATCH' | 'TOURNAMENT' | 'ALL')[] = [
+    'TRAINING', 'INDOOR_TRAINING', 'MATCH', 'TOURNAMENT', 'ALL'
+  ];
+
+  // Auto-Slide Ticker: switches badge stat every N seconds
+  useEffect(() => {
+    if (!isAutoSlide) return;
+    const timer = setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % slideTypes.length);
+    }, Math.max(1, slideInterval) * 1000);
+    return () => clearInterval(timer);
+  }, [isAutoSlide, slideInterval, slideTypes.length]);
+
+  // Load system settings default display mode & interval
+  useEffect(() => {
+    const loadDefaultSettings = async () => {
+      try {
+        const s = await getSystemSettings();
+        if (s) {
+          if (s.attendance_default_type === 'SLIDE') {
+            setIsAutoSlide(true);
+          } else if (s.attendance_default_type) {
+            setDisplayEventType(s.attendance_default_type as any);
+          }
+          if (s.attendance_slide_interval) {
+            setSlideInterval(s.attendance_slide_interval);
+          }
+        }
+      } catch (err) {
+        // Fallback to local default
+      }
+    };
+    loadDefaultSettings();
+  }, []);
 
   // Check if current user has edit permission for the selected team
   const canEditCurrentTeam = (() => {
@@ -116,7 +161,42 @@ export default function PlayersPage() {
 
   useEffect(() => {
     fetchPlayers();
-  }, [selectedTeamId, searchQuery]);
+  }, [selectedTeamId, searchQuery, selectedPeriod, displayEventType]);
+
+  // Load calendar events for the attendance reference basis (nur Training, Hallen-Training, Spiele, Turniere)
+  useEffect(() => {
+    const loadEvents = async () => {
+      try {
+        const events = await getCalendarEvents({
+          team_id: selectedTeamId !== 'ALL' ? selectedTeamId : undefined,
+          event_type: displayEventType !== 'ALL' ? displayEventType : undefined,
+        });
+        const SPORT_TYPES = ['TRAINING', 'INDOOR_TRAINING', 'MATCH', 'TOURNAMENT'];
+        const validSportEvents = (events || []).filter((e: any) => {
+          const t = (e.event_type || '').toUpperCase();
+          if (displayEventType !== 'ALL') {
+            return t === displayEventType;
+          }
+          return SPORT_TYPES.includes(t);
+        });
+        const sorted = validSportEvents.sort(
+          (a: any, b: any) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
+        );
+        setTeamEvents(sorted);
+        // If an event ID was selected but isn't in the new list, reset to ALL
+        if (selectedPeriod.startsWith('EVENT_')) {
+          const evId = parseInt(selectedPeriod.replace('EVENT_', ''), 10);
+          if (!sorted.some((e: any) => e.id === evId)) {
+            setSelectedPeriod('ALL');
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load events for attendance basis:", err);
+        setTeamEvents([]);
+      }
+    };
+    loadEvents();
+  }, [selectedTeamId, displayEventType]);
 
   const fetchInitialData = async () => {
     setLoading(true);
@@ -150,14 +230,75 @@ export default function PlayersPage() {
   const fetchPlayers = async (teamIdOverride?: string) => {
     try {
       const effectiveTeamId = teamIdOverride !== undefined ? teamIdOverride : selectedTeamId;
+      let sinceEventId: number | undefined = undefined;
+      let sinceDate: string | undefined = undefined;
+
+      if (selectedPeriod.startsWith('EVENT_')) {
+        const parsed = parseInt(selectedPeriod.replace('EVENT_', ''), 10);
+        if (!isNaN(parsed)) sinceEventId = parsed;
+      } else if (selectedPeriod === 'DAYS_30') {
+        sinceDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      } else if (selectedPeriod === 'DAYS_60') {
+        sinceDate = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
+      } else if (selectedPeriod === 'DAYS_90') {
+        sinceDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+      }
+
       const data = await getPlayers({
         team_id: effectiveTeamId === 'ALL' ? undefined : effectiveTeamId,
-        search: searchQuery || undefined
+        search: searchQuery || undefined,
+        since_event_id: sinceEventId,
+        since_date: sinceDate,
       });
       setPlayers(data || []);
     } catch (err) {
       console.error("Failed to fetch players:", err);
     }
+  };
+
+  const renderAttendanceBadge = (player: any) => {
+    const currentType = isAutoSlide ? slideTypes[slideIndex] : displayEventType;
+    const stat = player.attendance_stats?.[currentType] || {
+      attended: 0,
+      total: 0,
+      percentage: player.attendance_rate !== undefined ? player.attendance_rate : 100,
+    };
+
+    const typeConfig: Record<string, { label: string; badgeColor: string }> = {
+      TRAINING: {
+        label: 'Training',
+        badgeColor: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25',
+      },
+      INDOOR_TRAINING: {
+        label: 'Hallen-Training',
+        badgeColor: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/25',
+      },
+      MATCH: {
+        label: 'Spiele',
+        badgeColor: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/25',
+      },
+      TOURNAMENT: {
+        label: 'Turniere',
+        badgeColor: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25',
+      },
+      ALL: {
+        label: 'Gesamt',
+        badgeColor: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/25',
+      },
+    };
+
+    const conf = typeConfig[currentType] || typeConfig.TRAINING;
+
+    return (
+      <span
+        key={isAutoSlide ? currentType : undefined}
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border transition-all duration-300 shrink-0 shadow-2xs ${conf.badgeColor}`}
+        title={`${conf.label}: ${stat.attended} von ${stat.total} Einheiten anwesend (${stat.percentage}%)${isAutoSlide ? ` • Auto-Slide aktiv (wechselt alle ${slideInterval}s)` : ''}`}
+      >
+        <span>{conf.label}</span>
+        <span className="font-mono">{stat.attended}/{stat.total}</span>
+      </span>
+    );
   };
   const handleSort = (column: string) => {
     if (sortColumn === column) {
@@ -538,6 +679,22 @@ export default function PlayersPage() {
                       <Shield className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0" />
                       <span>Muster-Einwilligung (PDF)</span>
                     </button>
+
+                    {(isAdmin || canEditCurrentTeam) && (
+                      <>
+                        <div className="my-1 border-t border-gray-200 dark:border-zinc-800" />
+                        <button
+                          onClick={() => {
+                            setIsMoreActionsMenuOpen(false);
+                            setIsResetModalOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-all text-left font-medium"
+                        >
+                          <RotateCcw className="w-4 h-4 text-red-500 shrink-0" />
+                          <span>Beteiligungen zurücksetzen</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -546,7 +703,7 @@ export default function PlayersPage() {
         />
 
         {/* Filters & Search Toolbar */}
-        <div className="bg-white/80 dark:bg-zinc-900/60 border border-gray-200 dark:border-zinc-800/80 backdrop-blur-xl rounded-2xl p-4 mb-8 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs dark:shadow-md">
+        <div className="bg-white/80 dark:bg-zinc-900/60 border border-gray-200 dark:border-zinc-800/80 backdrop-blur-xl rounded-2xl p-4 mb-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs dark:shadow-md">
           {/* Team Filter Pills (Flex-Wrap on Mobile so no horizontal scroll needed) */}
           <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto">
             <button
@@ -590,6 +747,111 @@ export default function PlayersPage() {
               placeholder="Name oder DFB-Passnummer suchen..."
               className="w-full pl-10 pr-4 py-2 bg-gray-50 dark:bg-zinc-950 border border-gray-300 dark:border-zinc-800 rounded-xl text-xs text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-zinc-500 focus:outline-none focus:border-primary transition-all"
             />
+          </div>
+        </div>
+
+        {/* Attendance Type & Reference Event Toolbar */}
+        <div className="bg-white/80 dark:bg-zinc-900/60 border border-gray-200 dark:border-zinc-800/80 backdrop-blur-xl rounded-2xl p-3 mb-8 flex flex-wrap items-center justify-between gap-3 shadow-xs dark:shadow-md">
+          {/* Left: Type Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-gray-500 dark:text-zinc-400 uppercase tracking-wider flex items-center gap-1.5 mr-1">
+              <Filter className="w-3.5 h-3.5" />
+              <span>Einheiten:</span>
+            </span>
+
+            <div className="inline-flex flex-wrap rounded-xl p-1 bg-gray-100 dark:bg-zinc-800/60 border border-gray-200/80 dark:border-zinc-800 gap-0.5">
+              {[
+                { id: 'TRAINING', label: '🟢 Training', activeClass: 'bg-white dark:bg-zinc-700 text-emerald-600 dark:text-emerald-400 shadow-xs' },
+                { id: 'INDOOR_TRAINING', label: '🏟️ Hallen-Training', activeClass: 'bg-white dark:bg-zinc-700 text-cyan-600 dark:text-cyan-400 shadow-xs' },
+                { id: 'MATCH', label: '🔴 Spiele', activeClass: 'bg-white dark:bg-zinc-700 text-red-600 dark:text-red-400 shadow-xs' },
+                { id: 'TOURNAMENT', label: '🏆 Turniere', activeClass: 'bg-white dark:bg-zinc-700 text-amber-600 dark:text-amber-400 shadow-xs' },
+                { id: 'ALL', label: '🔵 Alle', activeClass: 'bg-white dark:bg-zinc-700 text-blue-600 dark:text-blue-400 shadow-xs' },
+              ].map((item) => {
+                const active = !isAutoSlide && displayEventType === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setIsAutoSlide(false);
+                      setDisplayEventType(item.id as any);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                      active
+                        ? `${item.activeClass} font-extrabold`
+                        : 'text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+
+              {/* Auto-Slide (Ticker) Toggle Button */}
+              <button
+                type="button"
+                onClick={() => setIsAutoSlide(!isAutoSlide)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  isAutoSlide
+                    ? 'bg-purple-600 text-white font-extrabold shadow-xs shadow-purple-500/30'
+                    : 'text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40'
+                }`}
+                title={isAutoSlide ? "Klicken um Auto-Slide anzuhalten" : `Alle ${slideInterval} Sekunden nächsten Statistik-Typ am Spielernamen durchwechseln`}
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${isAutoSlide ? 'animate-spin' : ''}`} style={isAutoSlide ? { animationDuration: `${Math.max(1, slideInterval)}s` } : undefined} />
+                <span>Auto-Slide ({slideInterval}s)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Right: Zeitraum / Reference Event Dropdown & Quick Reset Button */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Zeitraum Selector */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-gray-500 dark:text-zinc-400 font-medium hidden sm:inline">Zeitraum:</span>
+              <select
+                value={selectedPeriod}
+                onChange={(e) => setSelectedPeriod(e.target.value)}
+                className="rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-1.5 text-xs text-gray-900 dark:text-white focus:border-primary focus:outline-none shadow-xs max-w-[260px] sm:max-w-xs truncate"
+                title="Wähle den Zeitraum oder einen Starttermin, ab dem alle Folgetermine gezählt werden"
+              >
+                <option value="ALL">
+                  📅 Gesamte Saison ({teamEvents.length} {displayEventType === 'MATCH' ? 'Spiele' : displayEventType === 'TOURNAMENT' ? 'Turniere' : displayEventType === 'INDOOR_TRAINING' ? 'Hallen-Trainings' : displayEventType === 'ALL' ? 'Einheiten' : 'Trainings'})
+                </option>
+                <optgroup label="Schnellauswahl">
+                  <option value="DAYS_30">⏱️ Letzte 30 Tage</option>
+                  <option value="DAYS_60">⏱️ Letzte 60 Tage</option>
+                  <option value="DAYS_90">⏱️ Letzte 90 Tage</option>
+                </optgroup>
+                {teamEvents.length > 0 && (
+                  <optgroup label="Ab Starttermin (inkl. Folgetermine)">
+                    {teamEvents.map((ev, idx) => {
+                      const remaining = teamEvents.length - idx;
+                      const dateStr = new Date(ev.start_time).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+                      const typeLabel = ev.event_type === 'TRAINING' ? '🟢 Training' :
+                                        ev.event_type === 'INDOOR_TRAINING' ? '🏟️ Training-Halle' :
+                                        ev.event_type === 'MATCH' ? '🔴 Spiel' : '🏆 Turnier';
+                      return (
+                        <option key={ev.id} value={`EVENT_${ev.id}`}>
+                          Ab {dateStr} ({typeLabel}): {ev.title} (Folge: {remaining})
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                )}
+              </select>
+            </div>
+
+            {/* Quick Reset Attendance Button */}
+            {(isAdmin || canEditCurrentTeam) && (
+              <button
+                onClick={() => setIsResetModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-900/40 bg-red-50/60 dark:bg-red-950/20 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/40 text-xs font-bold transition-all shadow-xs"
+                title="Beteiligungen zurücksetzen"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Beteiligungen zurücksetzen</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -660,8 +922,9 @@ export default function PlayersPage() {
                             </div>
 
                             <div className="min-w-0">
-                              <h3 className="font-bold text-sm text-gray-900 dark:text-white truncate hover:text-primary transition-colors">
-                                {player.first_name} {player.last_name}
+                              <h3 className="font-bold text-sm text-gray-900 dark:text-white truncate hover:text-primary transition-colors flex items-center gap-1.5 flex-wrap">
+                                <span>{player.first_name} {player.last_name}</span>
+                                {renderAttendanceBadge(player)}
                               </h3>
                               <div className="flex items-center gap-2 text-[10px] text-gray-500 dark:text-zinc-400 font-semibold mt-0.5">
                                 <span className="bg-gray-100 dark:bg-zinc-800 px-2 py-0.5 rounded text-gray-700 dark:text-zinc-300 inline-flex items-center gap-1 border border-gray-200 dark:border-transparent">
@@ -792,8 +1055,9 @@ export default function PlayersPage() {
                         <td className="py-3.5 px-4">
                           <Link href={`/players/${player.id}`} className="flex items-center gap-3 group-hover:text-primary transition-colors">
                             <div>
-                              <div className="font-bold text-sm text-gray-900 dark:text-white group-hover:text-primary transition-colors">
-                                {player.first_name} {player.last_name}
+                              <div className="font-bold text-sm text-gray-900 dark:text-white group-hover:text-primary transition-colors flex items-center gap-2 flex-wrap">
+                                <span>{player.first_name} {player.last_name}</span>
+                                {renderAttendanceBadge(player)}
                               </div>
                               {player.nationality && (
                                 <div className="text-[10px] text-gray-500 dark:text-zinc-500 font-semibold">Nat: {player.nationality}</div>
@@ -829,10 +1093,23 @@ export default function PlayersPage() {
 
                       {/* Anwesenheit Rate */}
                       <td className="py-3.5 px-4 text-center">
-                        <span className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2.5 py-1 rounded-lg text-xs font-bold">
-                          <Check className="w-3 h-3" />
-                          {player.attendance_rate !== undefined ? `${player.attendance_rate}%` : '100%'}
-                        </span>
+                        {(() => {
+                          const currentType = isAutoSlide ? slideTypes[slideIndex] : displayEventType;
+                          const stat = player.attendance_stats?.[currentType];
+                          return (
+                            <span className="inline-flex flex-col items-center justify-center gap-0.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2.5 py-1 rounded-lg text-xs font-bold transition-all duration-300">
+                              <span className="flex items-center gap-1">
+                                <Check className="w-3 h-3" />
+                                {stat ? `${stat.percentage}%` : (player.attendance_rate !== undefined ? `${player.attendance_rate}%` : '100%')}
+                              </span>
+                              {stat && (
+                                <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 font-mono">
+                                  {stat.attended}/{stat.total}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Letzte Quartalsnote */}
@@ -923,8 +1200,8 @@ export default function PlayersPage() {
 
       {/* --- Modal: Neuer Spieler anlegen --- */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5 text-gray-900 dark:text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-5 text-gray-900 dark:text-white">
             <div className="flex items-center justify-between border-b border-gray-200 dark:border-zinc-800 pb-3">
               <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-primary" />
@@ -932,7 +1209,8 @@ export default function PlayersPage() {
               </h2>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
-                className="text-gray-400 hover:text-gray-600 dark:text-zinc-400 dark:hover:text-white text-xl font-bold"
+                className="flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2 rounded-xl text-gray-400 hover:text-gray-600 dark:text-zinc-400 dark:hover:text-white text-2xl font-bold"
+                aria-label="Schließen"
               >
                 &times;
               </button>
@@ -1041,8 +1319,8 @@ export default function PlayersPage() {
 
       {/* --- Modal: Spieler bearbeiten --- */}
       {isEditModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5 text-gray-900 dark:text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-5 text-gray-900 dark:text-white">
             <div className="flex items-center justify-between border-b border-gray-200 dark:border-zinc-800 pb-3">
               <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
                 <Edit3 className="w-5 h-5 text-amber-500 dark:text-amber-400" />
@@ -1050,7 +1328,8 @@ export default function PlayersPage() {
               </h2>
               <button
                 onClick={() => { setIsEditModalOpen(false); setEditingPlayerId(null); }}
-                className="text-gray-400 hover:text-gray-600 dark:text-zinc-400 dark:hover:text-white text-xl font-bold"
+                className="flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2 rounded-xl text-gray-400 hover:text-gray-600 dark:text-zinc-400 dark:hover:text-white text-2xl font-bold"
+                aria-label="Schließen"
               >
                 &times;
               </button>
@@ -1105,7 +1384,7 @@ export default function PlayersPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-zinc-400 mb-1">Trikotnr.</label>
                   <input
@@ -1167,8 +1446,8 @@ export default function PlayersPage() {
 
       {/* --- Modal: DFB.net CSV Import --- */}
       {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5 text-gray-900 dark:text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-5 text-gray-900 dark:text-white">
             <div className="flex items-center justify-between border-b border-gray-200 dark:border-zinc-800 pb-3">
               <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
                 <FileSpreadsheet className="w-5 h-5 text-emerald-500 dark:text-emerald-400" />
@@ -1176,7 +1455,8 @@ export default function PlayersPage() {
               </h2>
               <button
                 onClick={() => setIsImportModalOpen(false)}
-                className="text-gray-400 hover:text-gray-600 dark:text-zinc-400 dark:hover:text-white text-xl font-bold"
+                className="flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2 rounded-xl text-gray-400 hover:text-gray-600 dark:text-zinc-400 dark:hover:text-white text-2xl font-bold"
+                aria-label="Schließen"
               >
                 &times;
               </button>
@@ -1334,6 +1614,18 @@ export default function PlayersPage() {
         isOpen={isConsentModalOpen}
         onClose={() => setIsConsentModalOpen(false)}
         prefilledTeamName={teams.find(t => t.id === selectedTeamId)?.name || ''}
+      />
+
+      {/* Reset Attendance Modal */}
+      <ResetAttendanceModal
+        isOpen={isResetModalOpen}
+        onClose={() => setIsResetModalOpen(false)}
+        onSuccess={() => {
+          fetchPlayers();
+        }}
+        teams={teams}
+        selectedTeamId={selectedTeamId}
+        isAdmin={isAdmin}
       />
     </div>
   );

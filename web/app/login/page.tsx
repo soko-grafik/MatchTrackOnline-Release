@@ -1,38 +1,20 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { loginUser, forgotPassword, getMyProfile, api } from '@/services/api';
 import Image from 'next/image';
-import Link from 'next/link';
 import Footer from '@/components/Footer';
-import { Download, Smartphone, Radio, ArrowRight } from 'lucide-react';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const { login } = useAuth();
-
-  // Livestream active state
-  const [isLiveActive, setIsLiveActive] = useState(false);
-  const [liveTitle, setLiveTitle] = useState('MatchTrack Livestream');
-
-  useEffect(() => {
-    let isMounted = true;
-    api.get('/public/livestream')
-      .then(res => {
-        if (isMounted && res.data) {
-          setIsLiveActive(!!res.data.is_live);
-          if (res.data.title) setLiveTitle(res.data.title);
-        }
-      })
-      .catch(() => {});
-    return () => { isMounted = false; };
-  }, []);
 
   // Forgot password states
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
@@ -46,7 +28,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const data = await loginUser(username, password);
+      const data = await loginUser(username, password, rememberMe);
       if (data.error) {
          setError(data.error || "Login fehlgeschlagen");
       } else {
@@ -88,7 +70,7 @@ export default function LoginPage() {
             console.error("Failed to load profile details on login", profileErr);
          }
          
-         login(data.access_token, fullUser);
+         login(data.access_token, fullUser, rememberMe);
          
          router.push('/');
       }
@@ -141,37 +123,6 @@ export default function LoginPage() {
             Bitte melde dich an, um auf das Match Dashboard zuzugreifen.
           </p>
 
-          {isLiveActive && (
-            <Link
-              href="/live"
-              className="mb-6 flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-red-500/10 hover:bg-red-500/15 border border-red-500/30 hover:border-red-500/50 shadow-md shadow-red-500/10 transition-all group"
-            >
-              <div className="flex items-center gap-3">
-                <span className="relative flex h-3 w-3 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
-                </span>
-                <div className="text-left min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-red-400 bg-red-500/20 px-1.5 py-0.5 rounded font-mono">
-                      LIVE
-                    </span>
-                    <span className="text-xs font-bold text-gray-900 dark:text-white truncate">
-                      {liveTitle}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-gray-500 dark:text-zinc-400 truncate">
-                    Livestream läuft jetzt – hier ansehen
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 text-xs font-bold text-red-600 dark:text-red-400 group-hover:translate-x-0.5 transition-transform shrink-0">
-                <span>Ansehen</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </div>
-            </Link>
-          )}
-
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="username" className="sr-only">Benutzername</label>
@@ -198,7 +149,17 @@ export default function LoginPage() {
               />
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex items-center justify-between">
+              <label htmlFor="remember-me" className="flex items-center gap-2 text-xs text-gray-600 dark:text-zinc-400 cursor-pointer select-none">
+                <input
+                  id="remember-me"
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="h-4 w-4 rounded border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-900 text-primary focus:ring-primary"
+                />
+                <span>Eingeloggt bleiben</span>
+              </label>
               <button
                 type="button"
                 onClick={() => {
@@ -224,25 +185,6 @@ export default function LoginPage() {
           
           <div className="mt-6 text-center text-sm text-zinc-400">
              Noch kein Konto? <a href="/register" className="font-medium text-primary hover:underline">Hier registrieren</a>
-          </div>
-
-          {/* Android App APK Download */}
-          <div className="mt-6 pt-5 border-t border-gray-200 dark:border-zinc-800/80 text-center">
-            <a
-              href="/downloads/MatchTrack.apk"
-              download="MatchTrack.apk"
-              className="inline-flex items-center justify-center gap-2.5 w-full py-2.5 px-4 rounded-xl bg-zinc-950/80 border border-zinc-800 hover:border-emerald-500/40 text-xs font-semibold text-zinc-300 hover:text-white transition-all shadow-sm group active:scale-95"
-              title="MatchTrack Android App (APK) herunterladen"
-            >
-              <div className="p-1 rounded-lg bg-emerald-500/10 text-emerald-400 group-hover:bg-emerald-500/20">
-                <Smartphone className="w-4 h-4" />
-              </div>
-              <div className="text-left">
-                <p className="text-xs font-bold text-zinc-200 group-hover:text-emerald-400 leading-tight">Android App herunterladen</p>
-                <p className="text-[10px] text-zinc-500 leading-tight">MatchTrack.apk direkt installieren</p>
-              </div>
-              <Download className="w-4 h-4 ml-auto text-zinc-500 group-hover:text-emerald-400 transition-colors" />
-            </a>
           </div>
         </div>
       </div>

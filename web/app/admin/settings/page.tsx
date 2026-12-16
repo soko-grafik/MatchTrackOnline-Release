@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import BackupMigrationPanel from '@/components/admin/BackupMigrationPanel';
 import { useToast } from '@/contexts/ToastContext';
 import {
   getSystemSettings,
@@ -24,10 +25,21 @@ import {
   createAdminApiKey,
   toggleAdminApiKey,
   deleteAdminApiKey,
-  ApiKeyItem
+  ApiKeyItem,
+  geocodeWeatherAddress,
+  testWeatherWarning,
+  testWeeklyWeatherReport,
+  getWeatherForecast
 } from '@/services/api';
 import {
   Settings2,
+  CloudRain,
+  Thermometer,
+  Wind,
+  MapPin,
+  Bell,
+  Snowflake,
+  Calendar,
   Layers,
   UploadCloud,
   CheckCircle2,
@@ -80,7 +92,7 @@ export default function AdminSettingsPage() {
   const { toast } = useToast();
   const router = useRouter();
 
-  const [activeTab, setActiveTab] = useState<'modules' | 'storage' | 'smtp' | 'ftp' | 'legal' | 'apikeys' | 'logs'>('modules');
+  const [activeTab, setActiveTab] = useState<'modules' | 'storage' | 'smtp' | 'weather' | 'ftp' | 'legal' | 'apikeys' | 'logs'>('modules');
   const [legalSubTab, setLegalSubTab] = useState<'imprint' | 'privacy' | 'terms' | 'club'>('imprint');
 
   const [settings, setSettings] = useState<any>({
@@ -118,7 +130,27 @@ export default function AdminSettingsPage() {
     legal_contact_email: "",
     legal_address: "",
     legal_representative: "",
-    legal_register_info: ""
+    legal_register_info: "",
+    weather_enabled: true,
+    weather_location_name: "Vereinsgelände",
+    weather_address: "",
+    weather_city: "",
+    weather_postal_code: "",
+    weather_latitude: 52.52,
+    weather_longitude: 13.41,
+    weather_warning_enabled: true,
+    weather_temp_threshold: 5.0,
+    weather_wind_threshold: 50.0,
+    weather_warn_rain: true,
+    weather_warn_snow: true,
+    weather_notify_push: true,
+    weather_notify_email: true,
+    weather_weekly_report_enabled: true,
+    weather_weekly_report_time: "07:00",
+    weather_weekly_report_recipients: "trainers",
+    attendance_start_date: "",
+    attendance_default_type: "TRAINING",
+    attendance_slide_interval: 2
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -134,6 +166,14 @@ export default function AdminSettingsPage() {
   const [cleanupStatus, setCleanupStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isConfirmCleanupModalOpen, setIsConfirmCleanupModalOpen] = useState(false);
   const [cleanupFussballDeOnly, setCleanupFussballDeOnly] = useState(false);
+
+  // Weather Settings State
+  const [geocoding, setGeocoding] = useState(false);
+  const [testingWeatherWarning, setTestingWeatherWarning] = useState(false);
+  const [testingWeeklyReport, setTestingWeeklyReport] = useState(false);
+  const [weatherStatus, setWeatherStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [forecastData, setForecastData] = useState<any>(null);
+  const [forecastLoading, setForecastLoading] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -283,6 +323,8 @@ export default function AdminSettingsPage() {
       fetchIgnorePatterns();
     } else if (activeTab === 'apikeys') {
       fetchApiKeys();
+    } else if (activeTab === 'weather') {
+      handleLoadForecast();
     }
   }, [activeTab, logSourceFilter, logLevelFilter, logIrrelevantFilter]);
 
@@ -472,6 +514,84 @@ export default function AdminSettingsPage() {
     }
   };
 
+  const handleGeocode = async () => {
+    setGeocoding(true);
+    setWeatherStatus(null);
+    try {
+      const res = await geocodeWeatherAddress({
+        address: settings.weather_address,
+        postal_code: settings.weather_postal_code,
+        city: settings.weather_city,
+        query: settings.weather_location_name,
+      });
+      if (res && res.latitude && res.longitude) {
+        setSettings((prev: any) => ({
+          ...prev,
+          weather_latitude: Number(res.latitude.toFixed(4)),
+          weather_longitude: Number(res.longitude.toFixed(4)),
+        }));
+        setWeatherStatus({
+          type: 'success',
+          message: `Koordinaten ermittelt: ${res.latitude.toFixed(4)}°N, ${res.longitude.toFixed(4)}°E (${res.display_name})`,
+        });
+        toast.success('Standort-Koordinaten erfolgreich ermittelt');
+        handleLoadForecast();
+      } else {
+        setWeatherStatus({ type: 'error', message: 'Keine Koordinaten für diese Adresse gefunden.' });
+      }
+    } catch (err: any) {
+      setWeatherStatus({ type: 'error', message: err.response?.data?.detail || err.message || 'Fehler bei der Adressauflösung.' });
+    } finally {
+      setGeocoding(false);
+    }
+  };
+
+  const handleTestWeatherWarning = async () => {
+    setTestingWeatherWarning(true);
+    setWeatherStatus(null);
+    try {
+      const res = await testWeatherWarning();
+      setWeatherStatus({
+        type: 'success',
+        message: res.message || 'Test-Wetterwarnung erfolgreich ausgelöst!',
+      });
+      toast.success('Test-Wetterwarnung erfolgreich ausgelöst');
+    } catch (err: any) {
+      setWeatherStatus({ type: 'error', message: err.response?.data?.detail || err.message || 'Fehler beim Auslösen der Test-Warnung.' });
+    } finally {
+      setTestingWeatherWarning(false);
+    }
+  };
+
+  const handleTestWeeklyReport = async () => {
+    setTestingWeeklyReport(true);
+    setWeatherStatus(null);
+    try {
+      const res = await testWeeklyWeatherReport();
+      setWeatherStatus({
+        type: 'success',
+        message: res.message || 'Test-Wochenbericht erfolgreich versendet!',
+      });
+      toast.success('Wöchentlicher Wetterbericht wurde testweise versendet');
+    } catch (err: any) {
+      setWeatherStatus({ type: 'error', message: err.response?.data?.detail || err.message || 'Fehler beim Senden des Wochenberichts.' });
+    } finally {
+      setTestingWeeklyReport(false);
+    }
+  };
+
+  const handleLoadForecast = async () => {
+    setForecastLoading(true);
+    try {
+      const data = await getWeatherForecast();
+      setForecastData(data);
+    } catch (err: any) {
+      console.error('Error fetching forecast:', err);
+    } finally {
+      setForecastLoading(false);
+    }
+  };
+
   const handleLoadDefaultLegalTemplate = async (type: 'imprint' | 'privacy' | 'terms') => {
     try {
       const templates = await getLegalTemplates();
@@ -585,6 +705,7 @@ export default function AdminSettingsPage() {
               { id: 'modules', label: 'Modulverwaltung', icon: <Layers className="w-4 h-4 text-emerald-400" /> },
               { id: 'storage', label: 'Speicher & Defaults', icon: <HardDrive className="w-4 h-4 text-blue-400" /> },
               { id: 'smtp', label: 'E-Mail & SMTP', icon: <Send className="w-4 h-4 text-purple-400" /> },
+              { id: 'weather', label: 'Wetternews', icon: <CloudRain className="w-4 h-4 text-sky-400" /> },
               { id: 'ftp', label: 'FTP Backup & Sync', icon: <Database className="w-4 h-4 text-amber-400" /> },
               { id: 'legal', label: 'Rechtstexte & DSGVO', icon: <Scale className="w-4 h-4 text-rose-400" /> },
               { id: 'apikeys', label: 'API-Keys & Stitcher', icon: <KeyRound className="w-4 h-4 text-emerald-400" /> },
@@ -756,6 +877,91 @@ export default function AdminSettingsPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Anwesenheits- & Quoten-Standards */}
+              <div className="border-t border-gray-200 dark:border-zinc-800/80 pt-6 space-y-4">
+                <div>
+                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-emerald-400" />
+                    Anwesenheitsstatistik & Quoten-Standards
+                  </h4>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Definiere ab welchem Stichtag Einheiten und Anwesenheiten gezählt werden und wie die Statistik am Spielernamen standardmäßig angezeigt wird.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Stichtag / Startdatum */}
+                  <div>
+                    <label className="text-xs font-bold text-zinc-400 block mb-1.5">
+                      Stichtag für Statistik (Startdatum)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="date"
+                        value={settings.attendance_start_date ? String(settings.attendance_start_date).split('T')[0] : ''}
+                        onChange={(e) => handleChange('attendance_start_date', e.target.value ? `${e.target.value}T00:00:00` : null)}
+                        className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-950 px-3.5 py-2 text-xs text-gray-900 dark:text-white focus:border-primary focus:outline-none"
+                      />
+                      {settings.attendance_start_date && (
+                        <button
+                          type="button"
+                          onClick={() => handleChange('attendance_start_date', null)}
+                          className="px-2.5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors shrink-0"
+                          title="Stichtag entfernen (alle Termine werten)"
+                        >
+                          ✕ Zurücksetzen
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-zinc-500 mt-1">
+                      Termine, Spiele und Einheiten vor diesem Datum werden nicht in die Statistik einberechnet (z. B. Saisonbeginn).
+                    </p>
+                  </div>
+
+                  {/* Standard-Anzeigetyp am Spielernamen */}
+                  <div>
+                    <label className="text-xs font-bold text-zinc-400 block mb-1.5">
+                      Standard-Anzeige am Spielernamen
+                    </label>
+                    <select
+                      value={settings.attendance_default_type || 'TRAINING'}
+                      onChange={(e) => handleChange('attendance_default_type', e.target.value)}
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-950 px-3.5 py-2 text-xs text-gray-900 dark:text-white focus:border-primary focus:outline-none"
+                    >
+                      <option value="TRAINING">🟢 Training</option>
+                      <option value="INDOOR_TRAINING">🏟️ Hallen-Training</option>
+                      <option value="MATCH">🔴 Spiele</option>
+                      <option value="TOURNAMENT">🏆 Turniere</option>
+                      <option value="ALL">🔵 Alle / Gesamt</option>
+                      <option value="SLIDE">🔄 Auto-Slide (Automatischer Wechsel aller Typen)</option>
+                    </select>
+                    <p className="text-[11px] text-zinc-500 mt-1">
+                      Legt fest, welche Quote standardmäßig hinter dem Spielernamen steht oder ob automatisch durchgewechselt wird.
+                    </p>
+                  </div>
+
+                  {/* Slide Intervall */}
+                  {settings.attendance_default_type === 'SLIDE' && (
+                    <div className="md:col-span-2 max-w-xs">
+                      <label className="text-xs font-bold text-zinc-400 block mb-1.5">
+                        Wechsel-Intervall (Sekunden)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={settings.attendance_slide_interval || 2}
+                        onChange={(e) => handleChange('attendance_slide_interval', parseInt(e.target.value) || 2)}
+                        className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-950 px-3.5 py-2 text-xs text-gray-900 dark:text-white focus:border-primary focus:outline-none"
+                      />
+                      <p className="text-[11px] text-zinc-500 mt-1">
+                        Dauer, wie lange jeder Statistik-Typ angezeigt wird, bevor zum nächsten gewechselt wird (Standard: 2 Sek.).
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -884,6 +1090,354 @@ export default function AdminSettingsPage() {
                     <span className="text-xs font-bold text-zinc-300">TLS-Verschlüsselung erzwingen</span>
                   </div>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Tab: Wetternews (DWD Open Data) */}
+          {activeTab === 'weather' && (
+            <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-3xl p-6 md:p-8 space-y-8">
+              {/* Header with test buttons */}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    <CloudRain className="w-5 h-5 text-sky-400" />
+                    Deutscher Wetterdienst (DWD) & Wetternews
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-zinc-400 mt-1">
+                    Offizielle DWD Open Data Wettervorhersage (MOSMIX), 1-Tag-vorher Trainingswarnungen & wöchentlicher Montags-Wetterbericht.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleTestWeatherWarning}
+                    disabled={testingWeatherWarning}
+                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gray-100 dark:bg-zinc-800 border border-gray-300 dark:border-zinc-700 text-xs font-bold text-gray-800 dark:text-white hover:bg-gray-200 dark:hover:bg-zinc-700 transition-all disabled:opacity-50"
+                  >
+                    {testingWeatherWarning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Bell className="w-3.5 h-3.5 text-amber-400" />}
+                    <span>Test-Warnung auslösen</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleTestWeeklyReport}
+                    disabled={testingWeeklyReport}
+                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gray-100 dark:bg-zinc-800 border border-gray-300 dark:border-zinc-700 text-xs font-bold text-gray-800 dark:text-white hover:bg-gray-200 dark:hover:bg-zinc-700 transition-all disabled:opacity-50"
+                  >
+                    {testingWeeklyReport ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 text-sky-400" />}
+                    <span>Wochenbericht testen</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Status Banner */}
+              {weatherStatus && (
+                <div className={`p-4 rounded-xl border flex items-center gap-3 text-xs font-medium ${
+                  weatherStatus.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-red-500/10 border-red-500/30 text-red-400'
+                }`}>
+                  {weatherStatus.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+                  <span>{weatherStatus.message}</span>
+                </div>
+              )}
+
+              {/* Master Toggle */}
+              <div
+                onClick={() => handleToggle('weather_enabled')}
+                className={`flex cursor-pointer items-center justify-between rounded-2xl border p-4 transition-all ${
+                  settings.weather_enabled ? 'border-sky-500/50 bg-sky-50 dark:bg-sky-500/10' : 'border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-950/50 opacity-60'
+                }`}
+              >
+                <div>
+                  <p className="text-xs font-bold text-gray-900 dark:text-white">DWD Wettermodul aktivieren</p>
+                  <p className="text-[11px] font-medium text-gray-500 dark:text-zinc-500">Aktiviert DWD-Abfragen, Warnungen und Kalender-Wetter-Widgets</p>
+                </div>
+                <div className={`relative h-6 w-11 rounded-full transition-all duration-300 ${settings.weather_enabled ? 'bg-sky-600' : 'bg-zinc-800'}`}>
+                  <div className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all duration-300 ${settings.weather_enabled ? 'left-6' : 'left-1'}`} />
+                </div>
+              </div>
+
+              {/* Section 1: Standort & Geocoding */}
+              <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800 rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h4 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-sky-400" />
+                    Vereins-Standort & Wetterstation
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={handleGeocode}
+                    disabled={geocoding}
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all disabled:opacity-50"
+                  >
+                    {geocoding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
+                    <span>Koordinaten aus Adresse ermitteln</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="md:col-span-2">
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Standort- / Platzbezeichnung</label>
+                    <input
+                      type="text"
+                      value={settings.weather_location_name || ''}
+                      onChange={(e) => handleChange('weather_location_name', e.target.value)}
+                      placeholder="z.B. Sportanlage Waldstraße / Vereinsgelände"
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Straße & Hausnummer</label>
+                    <input
+                      type="text"
+                      value={settings.weather_address || ''}
+                      onChange={(e) => handleChange('weather_address', e.target.value)}
+                      placeholder="z.B. Waldstraße 12"
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">PLZ</label>
+                      <input
+                        type="text"
+                        value={settings.weather_postal_code || ''}
+                        onChange={(e) => handleChange('weather_postal_code', e.target.value)}
+                        placeholder="z.B. 10115"
+                        className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Stadt / Ort</label>
+                      <input
+                        type="text"
+                        value={settings.weather_city || ''}
+                        onChange={(e) => handleChange('weather_city', e.target.value)}
+                        placeholder="z.B. Berlin"
+                        className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Breitengrad (Latitude)</label>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={settings.weather_latitude ?? 52.52}
+                      onChange={(e) => handleChange('weather_latitude', parseFloat(e.target.value))}
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Längengrad (Longitude)</label>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={settings.weather_longitude ?? 13.41}
+                      onChange={(e) => handleChange('weather_longitude', parseFloat(e.target.value))}
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Warnungs-Schwellenwerte (1 Tag vor Training) */}
+              <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800 rounded-2xl p-5 space-y-4">
+                <div
+                  onClick={() => handleToggle('weather_warning_enabled')}
+                  className="flex cursor-pointer items-center justify-between pb-3 border-b border-gray-200 dark:border-zinc-800"
+                >
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-amber-400" />
+                      Trainings-Wetterwarnungen (1 Tag vorher)
+                    </h4>
+                    <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-0.5">
+                      Benachrichtigt Trainer & Teilnehmer ca. 24h vor dem Training bei schwierigen Wetterbedingungen.
+                    </p>
+                  </div>
+                  <div className={`relative h-6 w-11 rounded-full transition-all duration-300 ${settings.weather_warning_enabled ? 'bg-amber-600' : 'bg-zinc-800'}`}>
+                    <div className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all duration-300 ${settings.weather_warning_enabled ? 'left-6' : 'left-1'}`} />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 flex items-center gap-1.5 mb-1">
+                      <Thermometer className="w-3.5 h-3.5 text-blue-400" />
+                      Kälte-Grenzwert (°C)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={settings.weather_temp_threshold ?? 5.0}
+                      onChange={(e) => handleChange('weather_temp_threshold', parseFloat(e.target.value))}
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-amber-500 focus:outline-none"
+                    />
+                    <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">Warnung, wenn Temperatur &lt; Grenzwert</span>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 flex items-center gap-1.5 mb-1">
+                      <Wind className="w-3.5 h-3.5 text-teal-400" />
+                      Sturm-Grenzwert (km/h)
+                    </label>
+                    <input
+                      type="number"
+                      step="5"
+                      value={settings.weather_wind_threshold ?? 50.0}
+                      onChange={(e) => handleChange('weather_wind_threshold', parseFloat(e.target.value))}
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-amber-500 focus:outline-none"
+                    />
+                    <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">Warnung bei Windböen &ge; Grenzwert</span>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Niederschlags-Typen</label>
+                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.weather_warn_rain ?? true}
+                        onChange={() => handleToggle('weather_warn_rain')}
+                        className="rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+                      />
+                      <span>🌧️ Regen überwachen</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.weather_warn_snow ?? true}
+                        onChange={() => handleToggle('weather_warn_snow')}
+                        className="rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+                      />
+                      <span>❄️ Schnee & Glätte</span>
+                    </label>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Benachrichtigungs-Kanäle</label>
+                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.weather_notify_push ?? true}
+                        onChange={() => handleToggle('weather_notify_push')}
+                        className="rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+                      />
+                      <span>🔔 Web Push Notification</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.weather_notify_email ?? true}
+                        onChange={() => handleToggle('weather_notify_email')}
+                        className="rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+                      />
+                      <span>📧 E-Mail Warnung</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 3: Wöchentlicher Wetterbericht (Montag früh) */}
+              <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800 rounded-2xl p-5 space-y-4">
+                <div
+                  onClick={() => handleToggle('weather_weekly_report_enabled')}
+                  className="flex cursor-pointer items-center justify-between pb-3 border-b border-gray-200 dark:border-zinc-800"
+                >
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                      <Send className="w-4 h-4 text-sky-400" />
+                      Wöchentlicher Montags-Wetterbericht per E-Mail
+                    </h4>
+                    <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-0.5">
+                      Sendet jeden Montagmorgen die Wochen-Wettervorhersage (Mo–So) inklusive Trainingsübersicht an das Trainerteam.
+                    </p>
+                  </div>
+                  <div className={`relative h-6 w-11 rounded-full transition-all duration-300 ${settings.weather_weekly_report_enabled ? 'bg-sky-600' : 'bg-zinc-800'}`}>
+                    <div className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all duration-300 ${settings.weather_weekly_report_enabled ? 'left-6' : 'left-1'}`} />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Sendezeit am Montag</label>
+                    <input
+                      type="time"
+                      value={settings.weather_weekly_report_time || '07:00'}
+                      onChange={(e) => handleChange('weather_weekly_report_time', e.target.value)}
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                    />
+                    <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">Uhrzeit des automatischen Versands</span>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 dark:text-zinc-400 block mb-1">Empfängerkreis</label>
+                    <select
+                      value={settings.weather_weekly_report_recipients || 'trainers'}
+                      onChange={(e) => handleChange('weather_weekly_report_recipients', e.target.value)}
+                      className="w-full rounded-xl border border-gray-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-2.5 text-xs text-gray-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                    >
+                      <option value="trainers">Alle aktiven Mannschaftstrainer & Co-Trainer</option>
+                      <option value="admins">Nur System-Administratoren</option>
+                      <option value="all_trainers_and_admins">Alle Trainer & Administratoren</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 4: 7-Tage-Vorhersage Live-Vorschau */}
+              <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800 rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h4 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-emerald-400" />
+                    DWD MOSMIX Live-Wochenvorhersage ({forecastData?.title || 'Aktuelle Woche'})
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={handleLoadForecast}
+                    disabled={forecastLoading}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-200 dark:bg-zinc-800 hover:bg-gray-300 dark:hover:bg-zinc-700 text-xs font-semibold text-gray-700 dark:text-zinc-300 transition-all"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${forecastLoading ? 'animate-spin' : ''}`} />
+                    <span>Aktualisieren</span>
+                  </button>
+                </div>
+
+                {forecastData && forecastData.days ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-1">
+                    {forecastData.days.map((d: any, idx: number) => {
+                      const isRain = d.icon === 'rain' || d.precip_sum > 0.4;
+                      return (
+                        <div
+                          key={idx}
+                          className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-3 text-center flex flex-col justify-between"
+                        >
+                          <div className="text-xs font-black text-gray-900 dark:text-white">
+                            {d.weekday} <span className="font-normal text-[10px] text-gray-500 dark:text-zinc-500">({d.date_display})</span>
+                          </div>
+                          <div className="my-2 text-2xl">
+                            {d.icon === 'rain' ? '🌧️' : d.icon === 'snow' ? '❄️' : d.icon === 'cloudy' ? '⛅' : '☀️'}
+                          </div>
+                          <div className="text-xs font-bold text-gray-900 dark:text-white">
+                            {d.temp_min}° <span className="font-normal text-gray-400 dark:text-zinc-500">–</span> {d.temp_max}°C
+                          </div>
+                          <div className={`text-[10px] font-semibold mt-1 ${isRain ? 'text-red-500' : 'text-emerald-500'}`}>
+                            {d.precip_sum} mm
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-center py-6 text-xs text-gray-500 dark:text-zinc-500">
+                    Klicke auf Aktualisieren, um die DWD-Wochenvorhersage für den konfigurierten Standort zu laden.
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1023,6 +1577,7 @@ export default function AdminSettingsPage() {
                   </select>
                 </div>
               </div>
+              <BackupMigrationPanel />
             </div>
           )}
 

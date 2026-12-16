@@ -47,7 +47,7 @@ export default function AdminUploadPage() {
 
   // Video Format: '16:9' | 'panorama' | 'dual'
   const [uploadMode, setUploadMode] = useState<'16:9' | 'panorama' | 'dual'>('16:9');
-  const [skipConversion, setSkipConversion] = useState(false);
+  const [skipConversion, setSkipConversion] = useState(true);
 
   // Single mode file
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -115,7 +115,8 @@ export default function AdminUploadPage() {
 
   useEffect(() => {
     const roleUpper = user?.role?.toUpperCase();
-    if (!authLoading && (!user || roleUpper !== 'ADMIN')) {
+    const hasUploadPerm = roleUpper === 'ADMIN' || !!(user as any)?.module_permissions?.UPLOAD;
+    if (!authLoading && (!user || !hasUploadPerm)) {
       router.push('/');
     } else if (user) {
       const fetchData = async () => {
@@ -300,7 +301,8 @@ export default function AdminUploadPage() {
     }
   };
 
-  if (authLoading || (user && user.role.toUpperCase() !== 'ADMIN' && user.role.toUpperCase() !== 'TRAINER')) return null;
+  const canAccessUpload = user && (user.role.toUpperCase() === 'ADMIN' || !!(user as any)?.module_permissions?.UPLOAD);
+  if (authLoading || (user && !canAccessUpload)) return null;
 
   return (
     <div className="relative flex flex-col min-h-screen bg-gray-50 dark:bg-zinc-950 text-gray-900 dark:text-white font-sans text-[13px]">
@@ -835,8 +837,8 @@ export default function AdminUploadPage() {
                   </div>
 
                   {/* Fast HLS Option */}
-                  <div className="p-4 bg-zinc-950/60 border border-zinc-800 rounded-xl flex items-center justify-between">
-                    <div>
+                  <label className="p-4 bg-zinc-950/60 border border-zinc-800 rounded-xl flex items-center justify-between cursor-pointer hover:border-zinc-700/80 transition-colors">
+                    <div className="select-none pr-4">
                       <span className="text-xs font-bold text-zinc-200 block">⚡ Schnelle HLS-Erstellung</span>
                       <span className="text-[10px] text-zinc-500 block leading-tight mt-0.5">
                         Erstellt sofortigen Vorab-Stream ohne zeitintensive ABR-Transkodierung
@@ -846,9 +848,9 @@ export default function AdminUploadPage() {
                       type="checkbox"
                       checked={skipConversion}
                       onChange={(e) => setSkipConversion(e.target.checked)}
-                      className="rounded border-zinc-700 text-blue-500 focus:ring-blue-500 bg-zinc-950 w-4 h-4 cursor-pointer"
+                      className="rounded border-zinc-700 text-blue-500 focus:ring-blue-500 bg-zinc-950 w-4 h-4 cursor-pointer flex-shrink-0"
                     />
-                  </div>
+                  </label>
                 </div>
               </div>
             </div>

@@ -139,9 +139,32 @@ echo "   -> Kompiliere Next.js Production Build..."
 npm run build
 echo "   ✅ Frontend erfolgreich kompiliert."
 
-# 4. PM2 Dienste neu starten
+# 4. PM2 Dienste neu starten & MediaMTX HLS-Puffer optimieren
 echo "🔄 [4/4] Starte PM2-Dienste neu..."
 cd "$PROJECT_DIR"
+
+# MediaMTX HLS-Segment-Fenster auf 30 Segmente (60s) erweitern & RTSP/SRT + Mobilfunk-Puffer optimieren
+if [ -f "/etc/mediamtx.yml" ]; then
+    sed -i -E 's/^#?[[:space:]]*hlsSegmentCount:.*/hlsSegmentCount: 30/' /etc/mediamtx.yml 2>/dev/null || true
+    sed -i -E 's/^#?[[:space:]]*hlsSegmentDuration:.*/hlsSegmentDuration: 2s/' /etc/mediamtx.yml 2>/dev/null || true
+    sed -i -E 's/^#?[[:space:]]*rtsp:.*/rtsp: yes/' /etc/mediamtx.yml 2>/dev/null || true
+    sed -i -E 's/^#?[[:space:]]*srt:.*/srt: yes/' /etc/mediamtx.yml 2>/dev/null || true
+    sed -i -E 's/^#?[[:space:]]*readTimeout:.*/readTimeout: 20s/' /etc/mediamtx.yml 2>/dev/null || true
+    sed -i -E 's/^#?[[:space:]]*writeTimeout:.*/writeTimeout: 20s/' /etc/mediamtx.yml 2>/dev/null || true
+    sed -i -E 's/^#?[[:space:]]*writeQueueSize:.*/writeQueueSize: 2048/' /etc/mediamtx.yml 2>/dev/null || true
+    systemctl restart mediamtx 2>/dev/null || true
+    echo "   -> MediaMTX HLS/RTSP/SRT & 60s-Pufferfenster aktualisiert und neu gestartet."
+fi
+if command -v ufw >/dev/null 2>&1; then
+    ufw allow 8554/tcp >/dev/null 2>&1 || true
+    ufw allow 8554/udp >/dev/null 2>&1 || true
+    ufw allow 8890/udp >/dev/null 2>&1 || true
+fi
+if command -v iptables >/dev/null 2>&1; then
+    iptables -C INPUT -p tcp --dport 8554 -j ACCEPT 2>/dev/null || iptables -A INPUT -p tcp --dport 8554 -j ACCEPT 2>/dev/null || true
+    iptables -C INPUT -p udp --dport 8554 -j ACCEPT 2>/dev/null || iptables -A INPUT -p udp --dport 8554 -j ACCEPT 2>/dev/null || true
+    iptables -C INPUT -p udp --dport 8890 -j ACCEPT 2>/dev/null || iptables -A INPUT -p udp --dport 8890 -j ACCEPT 2>/dev/null || true
+fi
 
 # Verhindern, dass alte Systemd-Dienste Port 8000 blockieren
 for srv in matchtrack.service matchtrack-backend.service; do

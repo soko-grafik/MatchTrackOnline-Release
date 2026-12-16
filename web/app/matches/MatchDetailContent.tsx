@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { getMatchDetails, getMatchAnalytics, addMatchEvent, deleteMatchEvent, updateMatchEvent, updateMatchPasswordProtection, verifyMatchPassword, generateHeatmap, deleteHeatmap, getHeatmapStatus, getMediaUrl, detectMatchHighlights, getMatchHighlightStatus, trackUserPing, getPlayers } from '@/services/api';
+import { getMatchDetails, getMatchAnalytics, addMatchEvent, deleteMatchEvent, updateMatchEvent, updateMatchPasswordProtection, verifyMatchPassword, generateHeatmap, deleteHeatmap, cancelHeatmap, getHeatmapStatus, getMediaUrl, detectMatchHighlights, getMatchHighlightStatus, trackUserPing, getPlayers } from '@/services/api';
 import MatchPlayer from '@/components/MatchPlayer';
 import HeatmapOverlay from '@/components/HeatmapOverlay';
 import EventList from '@/components/EventList';
@@ -51,7 +51,7 @@ export default function MatchDetailContent() {
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const currentTimeMsRef = useRef(0);
   const lastStateUpdateTimeRef = useRef(0);
-  const [seekTo, setSeekTo] = useState<number | null>(null);
+  const [seekTo, setSeekTo] = useState<number | { timeMs: number; autoPlay?: boolean; id?: number | string } | null>(null);
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [heatmapStatus, setHeatmapStatus] = useState<string>('none');
   const [heatmapJob, setHeatmapJob] = useState<{
@@ -381,6 +381,28 @@ export default function MatchDetailContent() {
     }
   };
 
+  const handleCancelHeatmap = async () => {
+    if (!id || (!isAdmin && !canEdit)) return;
+    const isConfirmed = await confirmModal({
+      title: 'Heatmap-Generierung abbrechen',
+      message: 'Möchtest du die laufende KI-Heatmap-Generierung wirklich abbrechen?',
+      confirmText: 'Ja, abbrechen',
+      cancelText: 'Weiterlaufen lassen',
+      type: 'danger'
+    });
+    if (!isConfirmed) return;
+
+    try {
+      await cancelHeatmap(id as string);
+      setHeatmapStatus('none');
+      setHeatmapJob(null);
+      toast.success('Heatmap-Generierung wurde abgebrochen.');
+    } catch (err) {
+      console.error('Failed to cancel heatmap:', err);
+      toast.error('Fehler beim Abbrechen der Heatmap-Generierung.');
+    }
+  };
+
   const handleDeleteHeatmap = async () => {
     if (!id || !isAdmin) return;
     const isConfirmed = await confirmModal({
@@ -476,17 +498,25 @@ export default function MatchDetailContent() {
     setEditingEventId(null);
     setEditingMarkerText("");
     setEditingMarkerCategory(undefined);
-    setMarkerTimeMs(currentTimeMsRef.current);
+    const targetMs = currentTimeMsRef.current;
+    setMarkerTimeMs(targetMs);
+    setSeekTo({ timeMs: targetMs, autoPlay: false, id: Date.now() });
     setIsModalOpen(true);
   };
 
-  const handleSaveMarker = async (comment: string, category?: string, taggedPlayerIds?: string[]) => {
+  const handleModalTimeChange = (newTimeMs: number) => {
+    setMarkerTimeMs(newTimeMs);
+    setSeekTo({ timeMs: newTimeMs, autoPlay: false, id: Date.now() });
+  };
+
+  const handleSaveMarker = async (comment: string, category?: string, taggedPlayerIds?: string[], finalTimeMs?: number) => {
     if (!id || (!canEdit && !canComment)) return;
+    const timeToSave = finalTimeMs !== undefined ? finalTimeMs : markerTimeMs;
 
     // If we have shapes to save, it's a drawing event
     if (drawingShapesToSave.length > 0) {
       // NOTE: handleSaveDrawing would need update if drawing could also tag players, but we skip that for now.
-      await handleSaveDrawing(drawingShapesToSave, comment, category);
+      await handleSaveDrawing(drawingShapesToSave, comment, category, timeToSave);
       setDrawingShapesToSave([]);
     } else {
       try {
@@ -503,9 +533,9 @@ export default function MatchDetailContent() {
         }
         
         if (editingEventId) {
-          await updateMatchEvent(id as string, editingEventId, details);
+          await updateMatchEvent(id as string, editingEventId, details, timeToSave);
         } else {
-          await addMatchEvent(id as string, 'marker', markerTimeMs, details);
+          await addMatchEvent(id as string, 'marker', timeToSave, details);
         }
         getMatchDetails(id as string).then(data => setMatchData(data));
       } catch (error) {
@@ -527,7 +557,7 @@ export default function MatchDetailContent() {
     setIsDrawingMode(!isDrawingMode);
   };
 
-  const handleSaveDrawing = async (shapes: any[], comment?: string, category?: string) => {
+  const handleSaveDrawing = async (shapes: any[], comment?: string, category?: string, finalTimeMs?: number) => {
     if (!id || !canEdit) return;
     setIsDrawingMode(false);
 
@@ -539,11 +569,13 @@ export default function MatchDetailContent() {
       eventData.category = category;
     }
 
+    const timeToUse = finalTimeMs !== undefined ? finalTimeMs : (editingEventId && editingEvent ? editingEvent.video_time_ms : currentTimeMsRef.current);
+
     try {
       if (editingEventId) {
-        await updateMatchEvent(id as string, editingEventId, eventData);
+        await updateMatchEvent(id as string, editingEventId, eventData, timeToUse);
       } else {
-        await addMatchEvent(id as string, 'drawing', currentTimeMsRef.current, eventData);
+        await addMatchEvent(id as string, 'drawing', timeToUse, eventData);
       }
       getMatchDetails(id as string).then(data => setMatchData(data));
     } catch (error) {
@@ -607,9 +639,11 @@ export default function MatchDetailContent() {
       // identisch im selben Modal bearbeitet: Text + Kategorie. Ein noch nicht
       // kategorisiertes KI-Event bekommt die zu seinem event_type passende Kategorie
       // vorausgewaehlt, damit die Optik nach dem Speichern nahtlos gleich bleibt.
-      setMarkerTimeMs(event.video_time_ms || 0);
+      const targetMs = event.video_time_ms || 0;
+      setMarkerTimeMs(targetMs);
       setEditingMarkerText(event.details?.text || event.details?.title || "");
       setEditingMarkerCategory(event.details?.category || EVENT_TYPE_CATEGORY_FALLBACK[eventType]);
+      setSeekTo({ timeMs: targetMs, autoPlay: false, id: Date.now() });
       setIsModalOpen(true);
     }
   };
@@ -918,20 +952,20 @@ export default function MatchDetailContent() {
   ];
 
   return (
-    <main className="h-screen w-screen bg-black text-white flex flex-col overflow-hidden relative">
+    <main className="h-[100dvh] w-full bg-black text-white flex flex-col overflow-hidden relative">
       {/* Feste Top Bar */}
       <nav className="h-14 px-3 sm:px-4 lg:px-6 flex items-center justify-between border-b border-white/10 bg-[#09090b] z-40 shrink-0 relative">
         <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-4 shrink-0 mr-2 sm:mr-4">
           <Link 
             href="/" 
-            className="p-1.5 -ml-1 sm:ml-0 hover:bg-white/10 rounded-full transition-all text-zinc-400 hover:text-white flex items-center justify-center shrink-0"
+            className="min-h-[40px] min-w-[40px] p-2 -ml-1 sm:ml-0 hover:bg-white/10 rounded-full transition-all text-zinc-400 hover:text-white flex items-center justify-center shrink-0"
             title="Zurück zur Übersicht"
           >
             <ChevronLeft className="w-5 h-5 lg:w-6 lg:h-6" />
           </Link>
 
           <button 
-            className={`md:hidden p-1.5 sm:p-2 rounded-md transition-all ${isToolbarOpen ? 'text-blue-400 bg-blue-500/10' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`} 
+            className={`md:hidden min-h-[40px] min-w-[40px] p-2 rounded-md transition-all flex items-center justify-center ${isToolbarOpen ? 'text-blue-400 bg-blue-500/10' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`} 
             onClick={() => setIsToolbarOpen(!isToolbarOpen)}
             title="Werkzeuge umschalten"
           >
@@ -990,7 +1024,7 @@ export default function MatchDetailContent() {
                   setIsEventListOpen(next);
                   if (next) setCurrentTimeMs(currentTimeMsRef.current);
                 }}
-                className={`p-2 rounded-md transition-all ${isEventListOpen ? 'text-blue-400 bg-blue-500/10 hover:bg-blue-500/20' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}
+                className={`min-h-[40px] min-w-[40px] p-2 rounded-md transition-all flex items-center justify-center ${isEventListOpen ? 'text-blue-400 bg-blue-500/10 hover:bg-blue-500/20' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}
                 title={isEventListOpen ? "Event-Liste ausblenden" : "Event-Liste einblenden"}
               >
                 {isEventListOpen ? <PanelRightClose className="w-4 h-4 lg:w-5 lg:h-5" /> : <PanelRightOpen className="w-4 h-4 lg:w-5 lg:h-5" />}
@@ -1109,16 +1143,28 @@ export default function MatchDetailContent() {
           )}
 
           {/* Live KI-Heatmap Floating Progress Indicator */}
-          {((heatmapStatus || '').toUpperCase() === 'PROCESSING' || heatmapJob?.status === 'PROCESSING') && highlightJob?.status !== 'PROCESSING' && (
-            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 max-w-md w-11/12 bg-zinc-950/90 border border-orange-500/40 rounded-xl p-3 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300 pointer-events-none">
+          {(['PROCESSING', 'QUEUED'].includes((heatmapStatus || '').toUpperCase()) || ['PROCESSING', 'QUEUED'].includes((heatmapJob?.status || '').toUpperCase())) && highlightJob?.status !== 'PROCESSING' && (
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 max-w-md w-11/12 bg-zinc-950/90 border border-orange-500/40 rounded-xl p-3 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300 pointer-events-auto">
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-orange-300">
-                  <Flame className="w-4 h-4 animate-bounce text-orange-400" />
-                  <span>KI-Heatmap-Generierung läuft</span>
+                <div className="flex items-center gap-2 text-xs font-bold text-orange-300 min-w-0">
+                  <Flame className="w-4 h-4 animate-bounce text-orange-400 shrink-0" />
+                  <span className="truncate">KI-Heatmap-Generierung läuft</span>
                 </div>
-                <span className="font-mono text-xs font-black text-orange-400 bg-orange-500/20 px-2 py-0.5 rounded border border-orange-500/30">
-                  {Math.round(heatmapJob?.progress || 0)}%
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-xs font-black text-orange-400 bg-orange-500/20 px-2 py-0.5 rounded border border-orange-500/30">
+                    {Math.round(heatmapJob?.progress || 0)}%
+                  </span>
+                  {(isAdmin || canEdit) && (
+                    <button
+                      type="button"
+                      onClick={handleCancelHeatmap}
+                      className="px-2 py-0.5 rounded bg-red-500/20 hover:bg-red-500/35 text-red-300 hover:text-white border border-red-500/40 text-[11px] font-bold transition-colors active:scale-95"
+                      title="KI-Heatmap-Generierung abbrechen"
+                    >
+                      Abbrechen
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="w-full bg-zinc-900 rounded-full h-2 overflow-hidden border border-zinc-800 mb-1.5 shadow-inner">
                 <div
@@ -1236,6 +1282,7 @@ export default function MatchDetailContent() {
             }}
             onSave={handleSaveMarker}
             timeMs={markerTimeMs}
+            onTimeChange={handleModalTimeChange}
             initialText={editingMarkerText}
             initialCategory={editingMarkerCategory}
             headingLabel={editingEventId ? "Event bearbeiten" : "Moment markieren"}

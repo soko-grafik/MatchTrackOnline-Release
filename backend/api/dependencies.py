@@ -156,6 +156,20 @@ require_team_admin = require_role([UserRole.TEAM_ADMIN, UserRole.ADMIN])
 require_admin = require_role([UserRole.ADMIN])
 
 
+def require_upload_permission(current_user: User = Depends(get_current_user)):
+    """Erlaubt Uploads für Admins oder Benutzer mit expliziter Modul-Berechtigung UPLOAD."""
+    user_role = str(current_user.role.value if hasattr(current_user.role, 'value') else current_user.role).upper()
+    if user_role == "ADMIN":
+        return current_user
+    perms = getattr(current_user, "module_permissions", None) or {}
+    if isinstance(perms, dict) and perms.get("UPLOAD") is True:
+        return current_user
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Du hast keine Berechtigung zum Erstellen von Video-Uploads."
+    )
+
+
 def require_module_access(module_name: str):
     def checker(current_user: User = Depends(get_current_user)):
         user_role = str(current_user.role.value if hasattr(current_user.role, 'value') else current_user.role).upper()

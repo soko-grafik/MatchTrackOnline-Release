@@ -43,8 +43,7 @@ export const viewport: Viewport = {
   themeColor: "#39b068",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -68,7 +67,7 @@ export default function RootLayout({
                 <UploadProvider>
                   <Suspense fallback={<div>Loading...</div>}>
                     <ProtectedRoute>
-                        <div className="flex flex-col min-h-screen">
+                        <div className="flex flex-col min-h-[100dvh]">
                           <main className="flex-1">
                             {children}
                           </main>

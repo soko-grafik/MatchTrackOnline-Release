@@ -27,24 +27,24 @@ export default function Footer({ className = '' }: FooterProps) {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-4 text-xs">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
           <Link
             href="/impressum"
-            className="hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 transition-colors"
+            className="py-2 px-1 hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 transition-colors"
           >
             Impressum
           </Link>
 
           <Link
             href="/datenschutz"
-            className="hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 transition-colors"
+            className="py-2 px-1 hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 transition-colors"
           >
             Datenschutz
           </Link>
 
           <Link
             href="/terms"
-            className="hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 transition-colors"
+            className="py-2 px-1 hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 transition-colors"
           >
             Nutzungsbedingungen
           </Link>
@@ -52,7 +52,7 @@ export default function Footer({ className = '' }: FooterProps) {
           <a
             href="/downloads/MatchTrack.apk"
             download="MatchTrack.apk"
-            className="hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 flex items-center gap-1.5 transition-colors font-medium"
+            className="py-2 px-1 hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 flex items-center gap-1.5 transition-colors font-medium"
             title="MatchTrack Android App (APK) herunterladen"
           >
             <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -62,7 +62,7 @@ export default function Footer({ className = '' }: FooterProps) {
           <button
             type="button"
             onClick={handleOpenCookieSettings}
-            className="hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 flex items-center gap-1 transition-colors cursor-pointer"
+            className="py-2 px-1 hover:text-emerald-600 text-gray-600 dark:text-zinc-400 dark:hover:text-emerald-400 flex items-center gap-1 transition-colors cursor-pointer"
             title="Cookie- und Speichereinstellungen anpassen"
           >
             <Cookie className="w-3 h-3 text-amber-500" />

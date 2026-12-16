@@ -89,7 +89,7 @@ api.interceptors.request.use(
       }
     }
     if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('matchtracker_token');
+      const token = localStorage.getItem('matchtracker_token') || sessionStorage.getItem('matchtracker_token');
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
@@ -173,6 +173,8 @@ api.interceptors.response.use(
 
         localStorage.removeItem('matchtracker_token');
         localStorage.removeItem('matchtracker_user');
+        sessionStorage.removeItem('matchtracker_token');
+        sessionStorage.removeItem('matchtracker_user');
         delete api.defaults.headers.common['Authorization'];
 
         // Only redirect if not already on a public page to prevent infinite loops
@@ -262,11 +264,12 @@ export const resetPassword = async (token: string, newPassword: string) => {
   return safeJsonParse(response.data);
 };
 
-export const loginUser = async (username: string, password: string) => {
+export const loginUser = async (username: string, password: string, rememberMe: boolean = false) => {
 
   const params = new URLSearchParams();
   params.append('username', username);
   params.append('password', password);
+  params.append('remember_me', String(rememberMe));
 
   const response = await api.post('/auth/login', params, {
     headers: {
@@ -310,6 +313,26 @@ export const updateSystemSettings = async (settings: any) => {
 
 export const testSmtpEmail = async (smtpConfig?: any) => {
   const response = await api.post('/admin/test-email', smtpConfig || {});
+  return safeJsonParse(response.data);
+};
+
+export const geocodeWeatherAddress = async (payload: { address?: string; city?: string; postal_code?: string; query?: string }) => {
+  const response = await api.post('/admin/weather/geocode', payload);
+  return safeJsonParse(response.data);
+};
+
+export const testWeatherWarning = async (targetEmail?: string) => {
+  const response = await api.post('/admin/weather/test-warning', { target_email: targetEmail });
+  return safeJsonParse(response.data);
+};
+
+export const testWeeklyWeatherReport = async (targetEmail?: string) => {
+  const response = await api.post('/admin/weather/test-weekly-report', { target_email: targetEmail });
+  return safeJsonParse(response.data);
+};
+
+export const getWeatherForecast = async () => {
+  const response = await api.get('/admin/weather/forecast');
   return safeJsonParse(response.data);
 };
 
@@ -427,8 +450,12 @@ export const addMatchEvent = async (matchId: string, eventType: string, videoTim
   return safeJsonParse(response.data);
 };
 
-export const updateMatchEvent = async (matchId: string, eventId: string, details: any) => {
-  const response = await api.put(`/matches/${matchId}/events/${eventId}`, { details });
+export const updateMatchEvent = async (matchId: string, eventId: string, details: any, videoTimeMs?: number) => {
+  const payload: any = { details };
+  if (videoTimeMs !== undefined) {
+    payload.video_time_ms = videoTimeMs;
+  }
+  const response = await api.put(`/matches/${matchId}/events/${eventId}`, payload);
   return safeJsonParse(response.data);
 };
 
@@ -460,6 +487,11 @@ export const getHeatmapStatus = async (matchId: string) => {
 
 export const deleteHeatmap = async (matchId: string) => {
     const response = await api.delete(`/matches/${matchId}/heatmap`);
+    return safeJsonParse(response.data);
+};
+
+export const cancelHeatmap = async (matchId: string) => {
+    const response = await api.post(`/matches/${matchId}/heatmap/cancel`);
     return safeJsonParse(response.data);
 };
 
@@ -798,12 +830,71 @@ export const deleteAllSchoolHolidays = async (year?: number) => {
 
 // --- Player Management API ---
 
-export const getPlayers = async (params?: { team_id?: string; search?: string; limit?: number }) => {
+export interface AttendanceTypeStat {
+  attended: number;
+  total: number;
+  percentage: number;
+  since_date?: string | null;
+  reference_event_id?: number | null;
+}
+
+export interface AttendanceResetPayload {
+  team_id?: string | null;
+  event_type: string; // 'TRAINING' | 'INDOOR_TRAINING' | 'MATCH' | 'TOURNAMENT' | 'ALL'
+  before_date?: string | null;
+  since_date?: string | null;
+}
+
+export interface AttendanceResetPreviewResponse {
+  count: number;
+  player_count: number;
+  team_id?: string | null;
+  team_name?: string | null;
+  event_type: string;
+}
+
+export interface AttendanceResetResponse {
+  success: boolean;
+  deleted_count: number;
+  message: string;
+}
+
+export const getPlayers = async (params?: {
+  team_id?: string;
+  search?: string;
+  limit?: number;
+  since_event_id?: number | null;
+  since_date?: string | null;
+}) => {
   const query = new URLSearchParams();
   if (params?.team_id) query.append('team_id', params.team_id);
   if (params?.search) query.append('search', params.search);
   if (params?.limit) query.append('limit', params.limit.toString());
+  if (params?.since_event_id) query.append('since_event_id', params.since_event_id.toString());
+  if (params?.since_date) query.append('since_date', params.since_date);
   const response = await api.get(`/players${query.toString() ? `?${query.toString()}` : ''}`);
+  return safeJsonParse(response.data);
+};
+
+export const getAttendanceResetPreview = async (params: {
+  team_id?: string | null;
+  event_type?: string;
+  before_date?: string | null;
+  since_date?: string | null;
+}): Promise<AttendanceResetPreviewResponse> => {
+  const query = new URLSearchParams();
+  if (params.team_id && params.team_id !== 'ALL') query.append('team_id', params.team_id);
+  if (params.event_type) query.append('event_type', params.event_type);
+  if (params.before_date) query.append('before_date', params.before_date);
+  if (params.since_date) query.append('since_date', params.since_date);
+  const response = await api.get(`/players/attendance/reset/preview${query.toString() ? `?${query.toString()}` : ''}`);
+  return safeJsonParse(response.data);
+};
+
+export const resetPlayerAttendance = async (
+  payload: AttendanceResetPayload
+): Promise<AttendanceResetResponse> => {
+  const response = await api.post('/players/attendance/reset', payload);
   return safeJsonParse(response.data);
 };
 

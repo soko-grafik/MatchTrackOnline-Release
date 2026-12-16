@@ -10,13 +10,15 @@ import { useVideoPlayer } from '@/hooks/useVideoPlayer';
 import { useTrackingData } from '@/hooks/useTrackingData';
 import { useVideoRenderDims } from '@/hooks/useVideoRenderDims';
 
+export type SeekToTarget = number | { timeMs: number; autoPlay?: boolean; id?: number | string };
+
 interface MatchPlayerProps {
   videoUrl: string;
   hlsPlaylistUrl?: string;
   trackingUrl: string;
   events?: any[];
   onTimeUpdate?: (ms: number) => void;
-  seekTo?: number | null;
+  seekTo?: SeekToTarget | null;
   isDrawingMode?: boolean;
   initialDrawingShapes?: DrawingShape[];
   onCancelDrawing?: () => void;
@@ -97,43 +99,44 @@ const MatchPlayer = ({
     }
   }, [isDrawingMode, initialDrawingShapes]);
 
-  const [pendingSeek, setPendingSeek] = useState<number | null>(null);
+  const [pendingSeek, setPendingSeek] = useState<{ timeMs: number; autoPlay: boolean } | null>(null);
 
   useEffect(() => {
     if (seekTo !== undefined && seekTo !== null) {
-      setPendingSeek(seekTo);
+      if (typeof seekTo === 'number') {
+        setPendingSeek({ timeMs: seekTo, autoPlay: true });
+      } else {
+        setPendingSeek({ timeMs: seekTo.timeMs, autoPlay: seekTo.autoPlay ?? false });
+      }
+    } else {
+      setPendingSeek(null);
     }
   }, [seekTo]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !pendingSeek) return;
 
-    const handleCanPlay = () => {
-      if (pendingSeek !== null) {
-        video.currentTime = pendingSeek / 1000;
-        setPendingSeek(null);
-        if (!isDrawingMode && (video.src || video.currentSrc)) {
-          const p = video.play();
-          if (p !== undefined) {
-            p.catch(e => console.warn("Auto-play prevented on seek:", e));
-          }
+    const applySeek = () => {
+      video.currentTime = Math.max(0, pendingSeek.timeMs / 1000);
+      if (pendingSeek.autoPlay && !isDrawingMode && (video.src || video.currentSrc)) {
+        const p = video.play();
+        if (p !== undefined) {
+          p.catch(e => console.warn("Auto-play prevented on seek:", e));
         }
+      } else if (!pendingSeek.autoPlay) {
+        video.pause();
       }
+      setPendingSeek(null);
     };
 
-    // If already ready, apply immediately
-    if (pendingSeek !== null && video.readyState >= 1) {
-      handleCanPlay();
+    if (video.readyState >= 1) {
+      applySeek();
     } else {
-      video.addEventListener('loadedmetadata', handleCanPlay);
-      video.addEventListener('canplay', handleCanPlay);
+      const onReady = () => applySeek();
+      video.addEventListener('loadedmetadata', onReady, { once: true });
+      video.addEventListener('canplay', onReady, { once: true });
     }
-
-    return () => {
-      video.removeEventListener('loadedmetadata', handleCanPlay);
-      video.removeEventListener('canplay', handleCanPlay);
-    };
   }, [pendingSeek, isDrawingMode]);
 
   return (

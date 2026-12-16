@@ -75,8 +75,8 @@ export default function CookieConsentBanner() {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 sm:p-6 bg-gray-900/60 backdrop-blur-xs animate-in fade-in duration-300">
-      <div className="w-full max-w-xl rounded-2xl bg-white border border-gray-200 shadow-2xl p-5 sm:p-7 space-y-4 sm:space-y-5 text-gray-800 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-100 animate-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-6 bg-gray-900/60 backdrop-blur-xs animate-in fade-in duration-300">
+      <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-gray-200 shadow-2xl p-4 sm:p-7 space-y-4 sm:space-y-5 text-gray-800 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-100 animate-in zoom-in-95 duration-200">
         {/* Banner Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -95,8 +95,9 @@ export default function CookieConsentBanner() {
           <button
             type="button"
             onClick={handleAcceptNecessary}
-            className="p-1 rounded-lg text-gray-400 hover:text-gray-600 dark:text-zinc-500 dark:hover:text-zinc-300 transition-colors"
+            className="flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 -mt-2 p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:text-zinc-500 dark:hover:text-zinc-300 transition-colors"
             title="Schließen & nur Notwendige akzeptieren"
+            aria-label="Schließen"
           >
             <X className="w-5 h-5" />
           </button>

@@ -23,7 +23,7 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
-  login: (token: string, user: User) => void;
+  login: (token: string, user: User, rememberMe?: boolean) => void;
   logout: () => void;
   loading: boolean;
 }
@@ -45,9 +45,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') { // Ensure localStorage is only accessed in the browser
-      const savedToken = localStorage.getItem('matchtracker_token');
-      const savedUser = localStorage.getItem('matchtracker_user');
+    if (typeof window !== 'undefined') { // Ensure storage is only accessed in the browser
+      const savedToken = localStorage.getItem('matchtracker_token') || sessionStorage.getItem('matchtracker_token');
+      const savedUser = localStorage.getItem('matchtracker_user') || sessionStorage.getItem('matchtracker_user');
 
       if (savedToken && savedUser) {
         try {
@@ -59,18 +59,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           console.error("Failed to parse saved user", e);
           localStorage.removeItem('matchtracker_token');
           localStorage.removeItem('matchtracker_user');
+          sessionStorage.removeItem('matchtracker_token');
+          sessionStorage.removeItem('matchtracker_user');
         }
       }
     }
     setLoading(false);
   }, []);
 
-  const login = (newToken: string, newUser: User) => {
+  const login = (newToken: string, newUser: User, rememberMe: boolean = false) => {
     setToken(newToken);
     setUser(newUser);
-    if (typeof window !== 'undefined') { // Ensure localStorage is only accessed in the browser
-      localStorage.setItem('matchtracker_token', newToken);
-      localStorage.setItem('matchtracker_user', JSON.stringify(newUser));
+    if (typeof window !== 'undefined') { // Ensure storage is only accessed in the browser
+      const storage = rememberMe ? localStorage : sessionStorage;
+      const otherStorage = rememberMe ? sessionStorage : localStorage;
+      otherStorage.removeItem('matchtracker_token');
+      otherStorage.removeItem('matchtracker_user');
+      storage.setItem('matchtracker_token', newToken);
+      storage.setItem('matchtracker_user', JSON.stringify(newUser));
     }
     api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
   };
@@ -78,9 +84,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const logout = () => {
     setToken(null);
     setUser(null);
-    if (typeof window !== 'undefined') { // Ensure localStorage is only accessed in the browser
+    if (typeof window !== 'undefined') { // Ensure storage is only accessed in the browser
       localStorage.removeItem('matchtracker_token');
       localStorage.removeItem('matchtracker_user');
+      sessionStorage.removeItem('matchtracker_token');
+      sessionStorage.removeItem('matchtracker_user');
     }
     delete api.defaults.headers.common['Authorization'];
     window.location.href = '/login'; // Force redirect to login

@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Form
+from datetime import datetime, timedelta
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -101,7 +102,11 @@ def register_user(user: UserCreate, db: Session = Depends(get_db)):
 
 @router.post("/login")
 @router.post("/login/")
-def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login_for_access_token(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    remember_me: bool = Form(False),
+    db: Session = Depends(get_db)
+):
     login_id = form_data.username.strip()
     user = db.query(User).filter(
         (User.username == login_id) | (User.email == login_id)
@@ -141,8 +146,10 @@ def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(), db:
         print(f"[Auth] Activity log error: {act_err}")
 
     role_str = user.role.value if hasattr(user.role, 'value') else str(user.role)
+    expires_delta = timedelta(days=180) if remember_me else timedelta(hours=24)
     access_token = create_access_token(
-        data={"sub": user.username, "role": role_str}
+        data={"sub": user.username, "role": role_str},
+        expires_delta=expires_delta
     )
     return {"access_token": access_token, "token_type": "bearer"}
 

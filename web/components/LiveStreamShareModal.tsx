@@ -1,27 +1,27 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, MessageCircle, Mail, Copy, Check, Lock, Unlock, Eye, EyeOff, 
-  ShieldCheck, Share2, AlertCircle, Video, Sliders, Film, Play, Pause, 
-  Layers, Settings2, RefreshCw 
+  ShieldCheck, Share2, Video, Youtube, Trash2, Upload, RefreshCw,
+  ImageIcon, Sparkles
 } from 'lucide-react';
-import { api } from '@/services/api';
+import { api, getMediaUrl } from '@/services/api';
 
 interface LiveStreamShareModalProps {
   isOpen: boolean;
   onClose: () => void;
   isAdmin: boolean;
-  onOpenStitchModal?: () => void;
   onOpenRecordingsModal?: () => void;
+  onSettingsUpdated?: () => void;
 }
 
 export default function LiveStreamShareModal({
   isOpen,
   onClose,
   isAdmin,
-  onOpenStitchModal,
-  onOpenRecordingsModal
+  onOpenRecordingsModal,
+  onSettingsUpdated,
 }: LiveStreamShareModalProps) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedPass, setCopiedPass] = useState(false);
@@ -31,21 +31,27 @@ export default function LiveStreamShareModal({
   const [isProtected, setIsProtected] = useState(false);
   const [password, setPassword] = useState('');
   const [streamTitle, setStreamTitle] = useState('MatchTrack Livestream');
-  const [streamMode, setStreamMode] = useState<'multi_cam' | 'stitched'>('multi_cam');
+  const [streamMode, setStreamMode] = useState<'camera' | 'youtube'>('camera');
+  const [youtubeUrl, setYoutubeUrl] = useState('');
   const [isPublished, setIsPublished] = useState(false);
-  const [cam1Name, setCam1Name] = useState('Kamera 1 (Links)');
-  const [cam2Name, setCam2Name] = useState('Kamera 2 (Rechts)');
+  const [stitchDelay, setStitchDelay] = useState<number>(20);
   const [savePermanently, setSavePermanently] = useState(true);
+
+  // WhatsApp & Social Link Preview (OpenGraph)
+  const [previewTitle, setPreviewTitle] = useState('');
+  const [previewDescription, setPreviewDescription] = useState('');
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [isUploadingPreviewImg, setIsUploadingPreviewImg] = useState(false);
+  const [previewUploadError, setPreviewUploadError] = useState<string | null>(null);
+  const previewFileInputRef = useRef<HTMLInputElement>(null);
 
   const [showPassword, setShowPassword] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean | null>(null);
-  const [isLoadingSettings, setIsLoadingSettings] = useState(false);
 
   const [shareUrl, setShareUrl] = useState('');
   const [host, setHost] = useState('');
-  const [activeCamTab, setActiveCamTab] = useState<'cam1' | 'cam2'>('cam1');
-  const [streamClientTab, setStreamClientTab] = useState<'dji' | 'obs'>('dji');
+  const [streamClientTab, setStreamClientTab] = useState<'dji' | 'obs' | 'rtsp' | 'srt'>('dji');
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -61,23 +67,24 @@ export default function LiveStreamShareModal({
   }, [isOpen, isAdmin]);
 
   const loadAdminSettings = async () => {
-    setIsLoadingSettings(true);
     try {
       const res = await api.get('/admin/livestream');
       if (res.data) {
         setIsProtected(!!res.data.is_protected);
         setPassword(res.data.password || '');
         if (res.data.title) setStreamTitle(res.data.title);
-        if (res.data.mode) setStreamMode(res.data.mode);
+        const rawMode = res.data.mode;
+        setStreamMode(rawMode === 'youtube' ? 'youtube' : 'camera');
+        if (res.data.youtube_url) setYoutubeUrl(res.data.youtube_url);
         setIsPublished(!!res.data.is_published);
-        if (res.data.cam1_name) setCam1Name(res.data.cam1_name);
-        if (res.data.cam2_name) setCam2Name(res.data.cam2_name);
+        if (res.data.stitch_delay !== undefined) setStitchDelay(Number(res.data.stitch_delay) || 20);
         if (res.data.save_recording !== undefined) setSavePermanently(!!res.data.save_recording);
+        if (res.data.preview_title !== undefined) setPreviewTitle(res.data.preview_title || '');
+        if (res.data.preview_description !== undefined) setPreviewDescription(res.data.preview_description || '');
+        if (res.data.preview_image !== undefined) setPreviewImage(res.data.preview_image || null);
       }
     } catch (err) {
       console.error('Fehler beim Laden der Livestream-Einstellungen:', err);
-    } finally {
-      setIsLoadingSettings(false);
     }
   };
 
@@ -100,6 +107,41 @@ export default function LiveStreamShareModal({
     setTimeout(() => setCopiedRtmp(null), 2000);
   };
 
+  const handleUploadPreviewImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingPreviewImg(true);
+    setPreviewUploadError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await api.post('/admin/livestream/preview-image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      if (res.data && res.data.preview_image) {
+        setPreviewImage(res.data.preview_image);
+        if (onSettingsUpdated) onSettingsUpdated();
+      }
+    } catch (err: any) {
+      console.error('Fehler beim Hochladen des Vorschaubilds:', err);
+      setPreviewUploadError(err.response?.data?.detail || 'Fehler beim Upload des Bildes.');
+    } finally {
+      setIsUploadingPreviewImg(false);
+      if (previewFileInputRef.current) previewFileInputRef.current.value = '';
+    }
+  };
+
+  const handleDeletePreviewImage = async () => {
+    try {
+      await api.delete('/admin/livestream/preview-image');
+      setPreviewImage(null);
+      if (onSettingsUpdated) onSettingsUpdated();
+    } catch (err) {
+      console.error('Fehler beim Zurücksetzen des Vorschaubilds:', err);
+    }
+  };
+
   const handleSaveSettings = async () => {
     setIsSaving(true);
     setSaveSuccess(null);
@@ -109,12 +151,17 @@ export default function LiveStreamShareModal({
         password: isProtected ? password : '',
         title: streamTitle,
         mode: streamMode,
+        youtube_url: youtubeUrl.trim(),
         is_published: isPublished,
-        cam1_name: cam1Name,
-        cam2_name: cam2Name,
-        save_recording: savePermanently
+        cam1_name: 'Kamera (Live)',
+        stitch_delay: stitchDelay,
+        save_recording: savePermanently,
+        preview_title: previewTitle.trim() || null,
+        preview_description: previewDescription.trim() || null,
+        preview_image: previewImage
       });
       setSaveSuccess(true);
+      if (onSettingsUpdated) onSettingsUpdated();
       setTimeout(() => setSaveSuccess(null), 3000);
     } catch (err) {
       console.error('Fehler beim Speichern:', err);
@@ -127,17 +174,21 @@ export default function LiveStreamShareModal({
 
   if (!isOpen) return null;
 
+  const domain = host || 'matchtrack.de';
+  const displayTitle = previewTitle.trim() || streamTitle || 'MatchTrack Livestream';
+  const displayDesc = previewDescription.trim() || 'Live-Übertragung direkt vom Spielfeldrand auf MatchTrack Online ansehen!';
+
   const encodedUrl = encodeURIComponent(shareUrl);
   const encodedText = encodeURIComponent(
-    `Schau dir den Livestream auf MatchTrack an: ${streamTitle}${
-      isProtected && password ? ` (Passwort: ${password})` : ''
-    }`
+    `⚽ ${displayTitle}${displayDesc ? `\n${displayDesc}` : ''}${
+      isProtected && password ? `\n🔑 Passwort: ${password}` : ''
+    }\n`
   );
 
-  const domain = host || 'matchtrack.de';
-  const cam1RtmpUrl = `rtmp://${domain}:1935/live/cam1`;
-  const cam2RtmpUrl = `rtmp://${domain}:1935/live/cam2`;
+  const rtmpUrl = `rtmp://${domain}:1935/live/cam1`;
   const obsServerUrl = `rtmp://${domain}:1935/live`;
+  const rtspUrl = `rtsp://${domain}:8554/live/cam1`;
+  const srtUrl = `srt://${domain}:8890?streamid=publish:live/cam1&pkt_size=1316`;
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150">
@@ -154,7 +205,7 @@ export default function LiveStreamShareModal({
                 Livestream Einstellungen & Teilen
               </h2>
               <p className="text-xs text-gray-500 dark:text-zinc-400">
-                Verwalte Zugangsdaten, Kameras, Modus und Freigabe.
+                Verwalte Zugangsdaten, Übertragungs-Modus, Schutz und Freigabe.
               </p>
             </div>
           </div>
@@ -215,6 +266,136 @@ export default function LiveStreamShareModal({
             </div>
           </div>
 
+          {/* WhatsApp & Social Media Link-Vorschau (OpenGraph / Twitter Card) */}
+          <div className="space-y-3 p-4 rounded-xl border border-gray-200 dark:border-zinc-800 bg-gray-50/60 dark:bg-zinc-900/60">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                  <MessageCircle className="h-4 w-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider">
+                    WhatsApp & Social Link-Vorschau
+                  </h4>
+                  <p className="text-[11px] text-gray-500 dark:text-zinc-400">
+                    So wird der Stream beim Teilen in WhatsApp, Telegram oder Facebook dargestellt.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Live WhatsApp Vorschau-Karte */}
+            <div className="rounded-xl border border-emerald-500/20 bg-[#0b141a] p-3 text-white shadow-md">
+              <div className="flex items-start gap-3">
+                {/* Vorschaubild */}
+                <div className="w-16 h-16 sm:w-20 sm:h-20 aspect-square rounded-lg bg-zinc-900 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
+                  {previewImage ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={getMediaUrl(previewImage)}
+                      alt="Link-Vorschau"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src="/icon.png"
+                      alt="Standard Logo"
+                      className="w-10 h-10 object-contain opacity-90"
+                    />
+                  )}
+                </div>
+
+                {/* Text-Details */}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <h5 className="text-xs sm:text-sm font-bold text-[#e9edef] truncate">
+                    {displayTitle}
+                  </h5>
+                  <p className="text-[11px] text-[#8696a0] line-clamp-2 leading-relaxed">
+                    {displayDesc}
+                  </p>
+                  <span className="text-[10px] text-[#00a884] font-medium block pt-0.5">
+                    {domain}/live/
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Admin Editier-Felder für Vorschau */}
+            {isAdmin && (
+              <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-zinc-800">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 dark:text-zinc-300 mb-1">
+                    Vorschau-Titel (für WhatsApp / Social)
+                  </label>
+                  <input
+                    type="text"
+                    value={previewTitle}
+                    onChange={(e) => setPreviewTitle(e.target.value)}
+                    placeholder={`z. B. ${streamTitle || 'Winter-Cup IV – Jetzt live verfolgen!'}`}
+                    className="w-full rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-gray-900 dark:text-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 dark:text-zinc-300 mb-1">
+                    Vorschau-Beschreibung (für WhatsApp / Social)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={previewDescription}
+                    onChange={(e) => setPreviewDescription(e.target.value)}
+                    placeholder="z. B. Live-Übertragung der E-Junioren direkt vom Spielfeldrand auf MatchTrack Online."
+                    className="w-full rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-gray-900 dark:text-white focus:outline-none resize-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 dark:text-zinc-300 mb-1">
+                    Eigenes Vorschaubild (Flyer / Spielgrafik / Foto)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={previewFileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleUploadPreviewImage}
+                      className="hidden"
+                      id="preview-img-upload-input"
+                    />
+                    <label
+                      htmlFor="preview-img-upload-input"
+                      className="cursor-pointer px-3 py-1.5 rounded-lg border border-gray-300 dark:border-zinc-700 hover:border-primary dark:hover:border-primary bg-white dark:bg-zinc-950 text-xs font-semibold flex items-center gap-1.5 text-gray-700 dark:text-zinc-300 hover:text-primary transition-colors shadow-2xs"
+                    >
+                      {isUploadingPreviewImg ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      <span>{previewImage ? 'Anderes Bild hochladen' : 'Vorschaubild hochladen'}</span>
+                    </label>
+
+                    {previewImage && (
+                      <button
+                        type="button"
+                        onClick={handleDeletePreviewImage}
+                        className="px-2.5 py-1.5 rounded-lg border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 text-xs font-semibold transition-colors"
+                      >
+                        Bild entfernen
+                      </button>
+                    )}
+                  </div>
+                  {previewUploadError && (
+                    <p className="text-[11px] text-red-500 mt-1 font-medium">{previewUploadError}</p>
+                  )}
+                  <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1">
+                    💡 Ideal: 16:9 Querformat (z. B. 1200×630 oder 1280×720 Pixel). Wird automatisch optimiert.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Admin Management Section */}
           {isAdmin && (
             <div className="border-t border-gray-200 dark:border-zinc-800 pt-5 space-y-5">
@@ -248,44 +429,77 @@ export default function LiveStreamShareModal({
                 {/* Modus Auswahl */}
                 <div className="space-y-1.5 pt-2 border-t border-gray-200 dark:border-zinc-800">
                   <label className="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">
-                    Livestream-Modus
+                    Übertragungs-Modus
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setStreamMode('multi_cam')}
+                      onClick={() => setStreamMode('camera')}
                       className={`p-2.5 rounded-xl border text-left transition-all ${
-                        streamMode === 'multi_cam'
-                          ? 'bg-blue-50 dark:bg-blue-950/20 border-blue-500/40 text-blue-700 dark:text-blue-300'
+                        streamMode === 'camera'
+                          ? 'bg-blue-50 dark:bg-blue-950/20 border-blue-500/40 text-blue-700 dark:text-blue-300 shadow-xs'
                           : 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800 text-gray-600 dark:text-zinc-400'
                       }`}
                     >
                       <div className="flex items-center gap-1.5 font-bold text-xs">
-                        <Video className="h-3.5 w-3.5" /> Multi-Kamera
+                        <Video className="h-3.5 w-3.5 text-blue-500" /> Eigene Kamera
                       </div>
                       <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">
-                        Zuschauer schalten frei zwischen Kamera 1 & 2 um.
+                        Direkt-Stream via RTMP, RTSP, SRT oder OBS Studio.
                       </p>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => setStreamMode('stitched')}
+                      onClick={() => setStreamMode('youtube')}
                       className={`p-2.5 rounded-xl border text-left transition-all ${
-                        streamMode === 'stitched'
-                          ? 'bg-purple-50 dark:bg-purple-950/20 border-purple-500/40 text-purple-700 dark:text-purple-300'
+                        streamMode === 'youtube'
+                          ? 'bg-red-50 dark:bg-red-950/20 border-red-500/40 text-red-700 dark:text-red-300 shadow-xs'
                           : 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800 text-gray-600 dark:text-zinc-400'
                       }`}
                     >
                       <div className="flex items-center gap-1.5 font-bold text-xs">
-                        <Layers className="h-3.5 w-3.5" /> Live-Stitching
+                        <Youtube className="h-3.5 w-3.5 text-red-500" /> YouTube Live
                       </div>
                       <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">
-                        VPS stitcht 1 Panorama. Umschalter verborgen.
+                        YouTube Live-Link einbetten (responsiv & werbefrei).
                       </p>
                     </button>
                   </div>
                 </div>
+
+                {/* Wenn YouTube gewählt: YouTube URL Eingabefeld */}
+                {streamMode === 'youtube' && (
+                  <div className="space-y-1.5 pt-2 border-t border-gray-200 dark:border-zinc-800 animate-in fade-in duration-150">
+                    <label className="block text-[11px] font-bold text-gray-700 dark:text-zinc-300 flex items-center gap-1.5">
+                      <Youtube className="h-3.5 w-3.5 text-red-500" />
+                      <span>YouTube Live Stream Link / URL</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={youtubeUrl}
+                      onChange={(e) => setYoutubeUrl(e.target.value)}
+                      placeholder="https://www.youtube.com/watch?v=... oder https://youtu.be/..."
+                      className="w-full rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-gray-900 dark:text-white focus:border-red-500 focus:outline-none"
+                    />
+                    {youtubeUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setYoutubeUrl('');
+                          setIsPublished(false);
+                        }}
+                        className="text-[11px] text-red-500 hover:text-red-600 font-semibold flex items-center gap-1 pt-0.5"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Link entfernen & Stream beenden</span>
+                      </button>
+                    )}
+                    <p className="text-[10px] text-gray-500 dark:text-zinc-500">
+                      💡 Unterstützt reguläre YouTube-Links, Kurzlinks (youtu.be), YouTube Live URLs oder direkte Video-IDs.
+                    </p>
+                  </div>
+                )}
 
                 {/* Stream Titel */}
                 <div className="space-y-1.5 pt-2">
@@ -300,151 +514,230 @@ export default function LiveStreamShareModal({
                   />
                 </div>
 
-                {/* Aufnahme Speicher-Verhalten */}
-                <div className="space-y-1.5 pt-2 border-t border-gray-200 dark:border-zinc-800">
-                  <label className="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">
-                    Aufnahme-Verhalten nach Stream-Ende
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSavePermanently(true)}
-                      className={`p-2.5 rounded-xl border text-left transition-all ${
-                        savePermanently
-                          ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800 text-gray-600 dark:text-zinc-400'
-                      }`}
-                    >
-                      <div className="font-bold text-xs">💾 Dauerhaft speichern</div>
-                      <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">
-                        Stream bleibt auf dem Server für spätere Match-Analysen.
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSavePermanently(false)}
-                      className={`p-2.5 rounded-xl border text-left transition-all ${
-                        !savePermanently
-                          ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-500/40 text-amber-700 dark:text-amber-300'
-                          : 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800 text-gray-600 dark:text-zinc-400'
-                      }`}
-                    >
-                      <div className="font-bold text-xs">🗑 Automatisch löschen</div>
-                      <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">
-                        Datei wird nach Abschluss gelöscht (schont VPS-Speicher).
-                      </p>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. RTMP Ingest Zugangsdaten für beide Kameras */}
-              <div className="space-y-3 p-4 rounded-xl border border-gray-200 dark:border-zinc-800 bg-gray-50/60 dark:bg-zinc-900/60">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider">
-                    Kamera RTMP-Zugangsdaten (Ingest)
-                  </h4>
-                  <div className="flex rounded-lg bg-gray-200 dark:bg-zinc-800 p-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setStreamClientTab('dji')}
-                      className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                        streamClientTab === 'dji' ? 'bg-white dark:bg-zinc-900 text-primary shadow-xs' : 'text-gray-600 dark:text-zinc-400'
-                      }`}
-                    >
-                      DJI Mimo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStreamClientTab('obs')}
-                      className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                        streamClientTab === 'obs' ? 'bg-white dark:bg-zinc-900 text-primary shadow-xs' : 'text-gray-600 dark:text-zinc-400'
-                      }`}
-                    >
-                      OBS Studio
-                    </button>
-                  </div>
-                </div>
-
-                {/* Kamera Tabs */}
-                <div className="flex border-b border-gray-200 dark:border-zinc-800 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveCamTab('cam1')}
-                    className={`pb-1.5 text-xs font-bold transition-all border-b-2 ${
-                      activeCamTab === 'cam1' ? 'border-primary text-primary' : 'border-transparent text-gray-500 dark:text-zinc-400'
-                    }`}
-                  >
-                    📹 Kamera 1 (Links)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveCamTab('cam2')}
-                    className={`pb-1.5 text-xs font-bold transition-all border-b-2 ${
-                      activeCamTab === 'cam2' ? 'border-primary text-primary' : 'border-transparent text-gray-500 dark:text-zinc-400'
-                    }`}
-                  >
-                    📹 Kamera 2 (Rechts)
-                  </button>
-                </div>
-
-                {/* Zugangsdaten Box */}
-                {streamClientTab === 'dji' ? (
-                  <div className="p-3 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[10px] font-bold text-gray-500 dark:text-zinc-400 block mb-0.5">
-                        RTMP-URL für {activeCamTab === 'cam1' ? 'Kamera 1' : 'Kamera 2'}
+                {/* Standard Stream-Puffer (Buffer) - Nur bei Eigene Kamera */}
+                {streamMode === 'camera' && (
+                  <div className="space-y-1.5 pt-2 border-t border-gray-200 dark:border-zinc-800">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">
+                        Standard Stream-Puffer (Anti-Ruckel-Schutz)
+                      </label>
+                      <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {stitchDelay} Sek. Vorlauf
                       </span>
-                      <code className="text-xs font-mono text-blue-600 dark:text-blue-400 truncate block select-all">
-                        {activeCamTab === 'cam1' ? cam1RtmpUrl : cam2RtmpUrl}
-                      </code>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => copyRtmpText(activeCamTab === 'cam1' ? cam1RtmpUrl : cam2RtmpUrl, `dji-${activeCamTab}`)}
-                      className="px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-zinc-800 text-xs font-medium hover:bg-gray-100 dark:hover:bg-zinc-800 flex items-center gap-1"
-                    >
-                      {copiedRtmp === `dji-${activeCamTab}` ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>{copiedRtmp === `dji-${activeCamTab}` ? 'Kopiert' : 'Kopieren'}</span>
-                    </button>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { sec: 10, label: 'Standard (10s)', desc: 'Ausgewogen' },
+                        { sec: 20, label: 'Stabil (20s)', desc: 'Empfohlen (LTE)' },
+                        { sec: 30, label: 'Maximal (30s)', desc: 'Max. Puffer' }
+                      ].map((preset) => (
+                        <button
+                          key={preset.sec}
+                          type="button"
+                          onClick={() => setStitchDelay(preset.sec)}
+                          className={`p-2 rounded-xl border text-left transition-all ${
+                            stitchDelay === preset.sec
+                              ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800 text-gray-600 dark:text-zinc-400'
+                          }`}
+                        >
+                          <div className="font-bold text-xs">{preset.label}</div>
+                          <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">{preset.desc}</p>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div className="p-2.5 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-between gap-1">
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[10px] font-bold text-gray-500 dark:text-zinc-400 block">OBS Server</span>
-                        <code className="text-xs font-mono text-blue-600 dark:text-blue-400 truncate block select-all">
-                          {obsServerUrl}
-                        </code>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyRtmpText(obsServerUrl, 'obs-server')}
-                        className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-white"
-                      >
-                        {copiedRtmp === 'obs-server' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                      </button>
-                    </div>
+                )}
 
-                    <div className="p-2.5 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-between gap-1">
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[10px] font-bold text-gray-500 dark:text-zinc-400 block">Stream-Schlüssel</span>
-                        <code className="text-xs font-mono text-emerald-600 dark:text-emerald-400 font-bold block select-all">
-                          {activeCamTab === 'cam1' ? 'cam1' : 'cam2'}
-                        </code>
-                      </div>
+                {/* Aufnahme Speicher-Verhalten - Nur bei Eigene Kamera */}
+                {streamMode === 'camera' && (
+                  <div className="space-y-1.5 pt-2 border-t border-gray-200 dark:border-zinc-800">
+                    <label className="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">
+                      Aufnahme-Verhalten nach Stream-Ende
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => copyRtmpText(activeCamTab === 'cam1' ? 'cam1' : 'cam2', `obs-key-${activeCamTab}`)}
-                        className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-white"
+                        onClick={() => setSavePermanently(true)}
+                        className={`p-2.5 rounded-xl border text-left transition-all ${
+                          savePermanently
+                            ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800 text-gray-600 dark:text-zinc-400'
+                        }`}
                       >
-                        {copiedRtmp === `obs-key-${activeCamTab}` ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        <div className="font-bold text-xs">💾 Dauerhaft speichern</div>
+                        <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">
+                          Stream bleibt auf dem Server für spätere Match-Analysen.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSavePermanently(false)}
+                        className={`p-2.5 rounded-xl border text-left transition-all ${
+                          !savePermanently
+                            ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                            : 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800 text-gray-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        <div className="font-bold text-xs">🗑 Automatisch löschen</div>
+                        <p className="text-[10px] text-gray-500 dark:text-zinc-500 mt-0.5">
+                          Datei wird nach Abschluss gelöscht (schont VPS-Speicher).
+                        </p>
                       </button>
                     </div>
                   </div>
                 )}
               </div>
+
+              {/* 2. Ingest Zugangsdaten für die Kamera (Single Stream) */}
+              {streamMode === 'camera' && (
+                <div className="space-y-3 p-4 rounded-xl border border-gray-200 dark:border-zinc-800 bg-gray-50/60 dark:bg-zinc-900/60">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider">
+                      Kamera Zugangsdaten (Ingest)
+                    </h4>
+                    <div className="flex flex-wrap rounded-lg bg-gray-200 dark:bg-zinc-800 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setStreamClientTab('dji')}
+                        className={`px-2 py-1 rounded-md font-semibold transition-all ${
+                          streamClientTab === 'dji' ? 'bg-white dark:bg-zinc-900 text-primary shadow-xs' : 'text-gray-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        DJI (RTMP)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStreamClientTab('rtsp')}
+                        className={`px-2 py-1 rounded-md font-semibold transition-all ${
+                          streamClientTab === 'rtsp' ? 'bg-white dark:bg-zinc-900 text-emerald-600 dark:text-emerald-400 shadow-xs' : 'text-gray-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        RTSP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStreamClientTab('srt')}
+                        className={`px-2 py-1 rounded-md font-semibold transition-all ${
+                          streamClientTab === 'srt' ? 'bg-white dark:bg-zinc-900 text-purple-600 dark:text-purple-400 shadow-xs' : 'text-gray-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        SRT
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStreamClientTab('obs')}
+                        className={`px-2 py-1 rounded-md font-semibold transition-all ${
+                          streamClientTab === 'obs' ? 'bg-white dark:bg-zinc-900 text-primary shadow-xs' : 'text-gray-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        OBS
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Zugangsdaten Box */}
+                  {streamClientTab === 'dji' && (
+                    <div className="p-3 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[10px] font-bold text-gray-500 dark:text-zinc-400 block mb-0.5">
+                          RTMP-URL für Kamera
+                        </span>
+                        <code className="text-xs font-mono text-blue-600 dark:text-blue-400 truncate block select-all">
+                          {rtmpUrl}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyRtmpText(rtmpUrl, 'dji')}
+                        className="px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-zinc-800 text-xs font-medium hover:bg-gray-100 dark:hover:bg-zinc-800 flex items-center gap-1"
+                      >
+                        {copiedRtmp === 'dji' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copiedRtmp === 'dji' ? 'Kopiert' : 'Kopieren'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {streamClientTab === 'rtsp' && (
+                    <div className="p-3 rounded-lg border border-emerald-500/30 bg-white dark:bg-zinc-950 flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block mb-0.5">
+                          RTSP-URL (Port 8554 TCP/UDP)
+                        </span>
+                        <code className="text-xs font-mono text-emerald-600 dark:text-emerald-400 truncate block select-all">
+                          {rtspUrl}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyRtmpText(rtspUrl, 'rtsp')}
+                        className="px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-zinc-800 text-xs font-medium hover:bg-gray-100 dark:hover:bg-zinc-800 flex items-center gap-1"
+                      >
+                        {copiedRtmp === 'rtsp' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copiedRtmp === 'rtsp' ? 'Kopiert' : 'Kopieren'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {streamClientTab === 'srt' && (
+                    <div className="p-3 rounded-lg border border-purple-500/30 bg-white dark:bg-zinc-950 flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400 block mb-0.5">
+                          SRT-URL (Port 8890 UDP für LTE/5G)
+                        </span>
+                        <code className="text-xs font-mono text-purple-600 dark:text-purple-400 truncate block select-all">
+                          {srtUrl}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyRtmpText(srtUrl, 'srt')}
+                        className="px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-zinc-800 text-xs font-medium hover:bg-gray-100 dark:hover:bg-zinc-800 flex items-center gap-1"
+                      >
+                        {copiedRtmp === 'srt' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copiedRtmp === 'srt' ? 'Kopiert' : 'Kopieren'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {streamClientTab === 'obs' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="p-2.5 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-between gap-1">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-[10px] font-bold text-gray-500 dark:text-zinc-400 block">OBS Server</span>
+                          <code className="text-xs font-mono text-blue-600 dark:text-blue-400 truncate block select-all">
+                            {obsServerUrl}
+                          </code>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyRtmpText(obsServerUrl, 'obs-server')}
+                          className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-white"
+                        >
+                          {copiedRtmp === 'obs-server' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-between gap-1">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-[10px] font-bold text-gray-500 dark:text-zinc-400 block">Stream-Schlüssel</span>
+                          <code className="text-xs font-mono text-emerald-600 dark:text-emerald-400 font-bold block select-all">
+                            cam1
+                          </code>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyRtmpText('cam1', 'obs-key')}
+                          className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-white"
+                        >
+                          {copiedRtmp === 'obs-key' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 3. Passwortschutz */}
               <div className="flex items-center justify-between p-4 rounded-xl border border-gray-200 dark:border-zinc-800 bg-gray-50/60 dark:bg-zinc-900/60">

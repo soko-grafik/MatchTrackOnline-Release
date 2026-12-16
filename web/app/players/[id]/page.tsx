@@ -11,7 +11,7 @@ import {
   TrendingUp, Award, Activity, HeartPulse, UserCheck, ShieldAlert, Sparkles, Filter, Shield, Trash2
 } from 'lucide-react';
 import { 
-  getPlayer, getPlayerAttendance, recordAttendance, 
+  getPlayer, getPlayerAttendance, 
   getPlayerEvaluations, createPlayerEvaluation, updatePlayerEvaluation, approvePlayerEvaluation, deletePlayerEvaluation, getTeams 
 } from '@/services/api';
 
@@ -34,13 +34,6 @@ export default function PlayerDetailPage() {
 
   // PDF Print Modal State
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
-
-  // New Attendance Modal State
-  const [isAttModalOpen, setIsAttModalOpen] = useState(false);
-  const [attType, setAttType] = useState('TRAINING');
-  const [attStatus, setAttStatus] = useState('PRESENT');
-  const [attReason, setAttReason] = useState('KRANKHEIT');
-  const [attNotes, setAttNotes] = useState('');
 
   // Evaluation Form State (1-10 Matrix)
   const [isEvalModalOpen, setIsEvalModalOpen] = useState(false);
@@ -112,27 +105,6 @@ export default function PlayerDetailPage() {
       setAlertConfig({ isOpen: true, message: "Fehler beim Laden des Spielerprofils.", type: 'error' });
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleRecordAttendance = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await recordAttendance({
-        player_id: playerId,
-        event_type: attType,
-        status: attStatus,
-        absence_reason: attStatus === 'PRESENT' ? null : attReason,
-        notes: attNotes || null
-      });
-
-      setAlertConfig({ isOpen: true, message: "Anwesenheit erfolgreich gespeichert!", type: 'success' });
-      setIsAttModalOpen(false);
-      setAttNotes('');
-      fetchPlayerData();
-    } catch (err) {
-      console.error("Failed to record attendance:", err);
-      setAlertConfig({ isOpen: true, message: "Fehler beim Speichern der Anwesenheit.", type: 'error' });
     }
   };
 
@@ -319,19 +291,40 @@ export default function PlayerDetailPage() {
     );
   }
 
-  // Attendance stats
-  const totalAtt = attendances.length;
-  const presentCount = attendances.filter(a => a.status === 'PRESENT').length;
-  const attRate = totalAtt > 0 ? Math.round((presentCount / totalAtt) * 100) : 100;
+  // Attendance stats from player.attendance_stats (fallback to recorded attendances)
+  const trainingStat = player.attendance_stats?.TRAINING;
+  const indoorStat = player.attendance_stats?.INDOOR_TRAINING;
+  const matchStat = player.attendance_stats?.MATCH;
+  const tournamentStat = player.attendance_stats?.TOURNAMENT;
+  const allStat = player.attendance_stats?.ALL;
 
-  // Attendance breakdown for Training vs Match
   const trainingAtts = attendances.filter(a => a.event_type === 'TRAINING' || !a.event_type);
-  const totalTraining = trainingAtts.length;
-  const presentTraining = trainingAtts.filter(a => a.status === 'PRESENT').length;
+  const presentTraining = trainingStat !== undefined ? trainingStat.attended : trainingAtts.filter(a => a.status === 'PRESENT').length;
+  const totalTraining = trainingStat !== undefined ? Math.max(trainingStat.total, presentTraining) : trainingAtts.length;
+
+  const indoorAtts = attendances.filter(a => a.event_type === 'INDOOR_TRAINING');
+  const presentIndoor = indoorStat !== undefined ? indoorStat.attended : indoorAtts.filter(a => a.status === 'PRESENT').length;
+  const totalIndoor = indoorStat !== undefined ? Math.max(indoorStat.total, presentIndoor) : indoorAtts.length;
 
   const matchAtts = attendances.filter(a => a.event_type === 'MATCH');
-  const totalMatch = matchAtts.length;
-  const presentMatch = matchAtts.filter(a => a.status === 'PRESENT').length;
+  const presentMatch = matchStat !== undefined ? matchStat.attended : matchAtts.filter(a => a.status === 'PRESENT').length;
+  const totalMatch = matchStat !== undefined ? Math.max(matchStat.total, presentMatch) : matchAtts.length;
+
+  const tournamentAtts = attendances.filter(a => a.event_type === 'TOURNAMENT');
+  const presentTournament = tournamentStat !== undefined ? tournamentStat.attended : tournamentAtts.filter(a => a.status === 'PRESENT').length;
+  const totalTournament = tournamentStat !== undefined ? Math.max(tournamentStat.total, presentTournament) : tournamentAtts.length;
+
+  const hasTraining = totalTraining > 0 || presentTraining > 0;
+  const hasIndoor = totalIndoor > 0 || presentIndoor > 0;
+  const hasMatch = totalMatch > 0 || presentMatch > 0;
+  const hasTournament = totalTournament > 0 || presentTournament > 0;
+  const hasAnyEvents = hasTraining || hasIndoor || hasMatch || hasTournament;
+
+  const presentCount = allStat !== undefined ? allStat.attended : attendances.filter(a => a.status === 'PRESENT').length;
+  const totalAtt = allStat !== undefined ? Math.max(allStat.total, presentCount) : attendances.length;
+  const attRate = allStat !== undefined
+    ? allStat.percentage
+    : (totalAtt > 0 ? Math.round((presentCount / totalAtt) * 100) : 100);
 
   const krankheitCount = attendances.filter(a => a.absence_reason === 'KRANKHEIT').length;
   const privatesCount = attendances.filter(a => a.absence_reason === 'PRIVATES').length;
@@ -374,20 +367,20 @@ export default function PlayerDetailPage() {
         </Link>
 
         {/* Player Header Banner */}
-        <div className="bg-gradient-to-r from-white via-slate-50 to-gray-100 dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-950 border border-gray-200 dark:border-zinc-800 rounded-3xl p-6 lg:p-8 mb-8 relative overflow-hidden shadow-xs dark:shadow-2xl">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-            <div className="flex items-center gap-5">
-              <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary to-primary/60 border border-primary/30 flex items-center justify-center text-white font-black text-3xl shadow-xl shadow-primary/20">
+        <div className="bg-gradient-to-r from-white via-slate-50 to-gray-100 dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-950 border border-gray-200 dark:border-zinc-800 rounded-3xl p-4 sm:p-6 lg:p-8 mb-6 sm:mb-8 relative overflow-hidden shadow-xs dark:shadow-2xl">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6 relative z-10">
+            <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
+              <div className="w-14 h-14 sm:w-20 sm:h-20 shrink-0 rounded-2xl bg-gradient-to-br from-primary to-primary/60 border border-primary/30 flex items-center justify-center text-white font-black text-xl sm:text-3xl shadow-xl shadow-primary/20">
                 {player.jersey_number ? `#${player.jersey_number}` : player.first_name[0]}
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs font-bold text-primary uppercase tracking-wider mb-1">
-                  <Shield className="w-4 h-4" />
+                  <Shield className="w-4 h-4 shrink-0" />
                   {canEditPlayer && <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />}
-                  <span>{player.team_name || 'Keine Mannschaft'}</span>
+                  <span className="truncate">{player.team_name || 'Keine Mannschaft'}</span>
                 </div>
-                <h1 className="text-3xl lg:text-4xl font-black text-gray-900 dark:text-white tracking-tight">
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-gray-900 dark:text-white tracking-tight break-words">
                   {player.first_name} {player.last_name}
                 </h1>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-gray-600 dark:text-zinc-400 mt-2 font-medium">
@@ -455,52 +448,82 @@ export default function PlayerDetailPage() {
               <span className="text-xs font-bold text-gray-500 dark:text-zinc-500 uppercase tracking-wider block mb-3">Teilnahme-Counter</span>
               <div className="space-y-3">
                 {/* Training counter */}
-                <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800/80 p-3 rounded-2xl">
-                  <div className="flex justify-between items-center text-xs font-bold mb-1">
-                    <span className="text-gray-700 dark:text-zinc-300">🏋️ Trainingseinheiten</span>
-                    <span className="text-emerald-500 dark:text-emerald-400 font-mono">{presentTraining} / {totalTraining}</span>
+                {hasTraining && (
+                  <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800/80 p-3 rounded-2xl">
+                    <div className="flex justify-between items-center text-xs font-bold mb-1">
+                      <span className="text-gray-700 dark:text-zinc-300">🏋️ Trainingseinheiten</span>
+                      <span className="text-emerald-500 dark:text-emerald-400 font-mono">{presentTraining} / {totalTraining}</span>
+                    </div>
+                    <div className="w-full h-2 bg-gray-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                        style={{ width: `${totalTraining > 0 ? (presentTraining / totalTraining) * 100 : 0}%` }}
+                      />
+                    </div>
+                    <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">An {presentTraining} von {totalTraining} Trainingseinheiten teilgenommen</span>
                   </div>
-                  <div className="w-full h-2 bg-gray-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-500 rounded-full transition-all duration-500"
-                      style={{ width: `${totalTraining > 0 ? (presentTraining / totalTraining) * 100 : 0}%` }}
-                    />
+                )}
+
+                {/* Indoor training counter */}
+                {hasIndoor && (
+                  <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800/80 p-3 rounded-2xl">
+                    <div className="flex justify-between items-center text-xs font-bold mb-1">
+                      <span className="text-gray-700 dark:text-zinc-300">🏟️ Hallen-Training</span>
+                      <span className="text-cyan-500 dark:text-cyan-400 font-mono">{presentIndoor} / {totalIndoor}</span>
+                    </div>
+                    <div className="w-full h-2 bg-gray-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-cyan-500 rounded-full transition-all duration-500"
+                        style={{ width: `${totalIndoor > 0 ? (presentIndoor / totalIndoor) * 100 : 0}%` }}
+                      />
+                    </div>
+                    <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">An {presentIndoor} von {totalIndoor} Hallen-Trainings teilgenommen</span>
                   </div>
-                  <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">An {presentTraining} von {totalTraining} Trainingseinheiten teilgenommen</span>
-                </div>
+                )}
 
                 {/* Match counter */}
-                <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800/80 p-3 rounded-2xl">
-                  <div className="flex justify-between items-center text-xs font-bold mb-1">
-                    <span className="text-gray-700 dark:text-zinc-300">⚽ Meisterschafts-Spiele</span>
-                    <span className="text-blue-500 dark:text-blue-400 font-mono">{presentMatch} / {totalMatch}</span>
+                {hasMatch && (
+                  <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800/80 p-3 rounded-2xl">
+                    <div className="flex justify-between items-center text-xs font-bold mb-1">
+                      <span className="text-gray-700 dark:text-zinc-300">⚽ Meisterschafts-Spiele</span>
+                      <span className="text-blue-500 dark:text-blue-400 font-mono">{presentMatch} / {totalMatch}</span>
+                    </div>
+                    <div className="w-full h-2 bg-gray-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-blue-500 rounded-full transition-all duration-500"
+                        style={{ width: `${totalMatch > 0 ? (presentMatch / totalMatch) * 100 : 0}%` }}
+                      />
+                    </div>
+                    <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">An {presentMatch} von {totalMatch} Spielen teilgenommen</span>
                   </div>
-                  <div className="w-full h-2 bg-gray-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-blue-500 rounded-full transition-all duration-500"
-                      style={{ width: `${totalMatch > 0 ? (presentMatch / totalMatch) * 100 : 0}%` }}
-                    />
+                )}
+
+                {/* Tournament counter */}
+                {hasTournament && (
+                  <div className="bg-gray-50 dark:bg-zinc-950/60 border border-gray-200 dark:border-zinc-800/80 p-3 rounded-2xl">
+                    <div className="flex justify-between items-center text-xs font-bold mb-1">
+                      <span className="text-gray-700 dark:text-zinc-300">🏆 Turniere</span>
+                      <span className="text-amber-500 dark:text-amber-400 font-mono">{presentTournament} / {totalTournament}</span>
+                    </div>
+                    <div className="w-full h-2 bg-gray-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-500 rounded-full transition-all duration-500"
+                        style={{ width: `${totalTournament > 0 ? (presentTournament / totalTournament) * 100 : 0}%` }}
+                      />
+                    </div>
+                    <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">An {presentTournament} von {totalTournament} Turnieren teilgenommen</span>
                   </div>
-                  <span className="text-[10px] text-gray-500 dark:text-zinc-500 mt-1 block">An {presentMatch} von {totalMatch} Spielen teilgenommen</span>
-                </div>
+                )}
+
+                {!hasAnyEvents && (
+                  <div className="py-4 px-3 text-center rounded-2xl bg-gray-50/50 dark:bg-zinc-950/40 border border-gray-200/50 dark:border-zinc-800/50 text-xs text-gray-500 dark:text-zinc-500">
+                    Noch keine Termine für diese Mannschaft im Kalender hinterlegt.
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Card 3: Anwesenheit erfassen */}
-            {canEditPlayer && (
-              <div className="bg-white dark:bg-zinc-900/80 border border-gray-200 dark:border-zinc-800/80 rounded-3xl p-5 backdrop-blur-xl shadow-xs dark:shadow-xl">
-                <span className="text-xs font-bold text-gray-500 dark:text-zinc-500 uppercase tracking-wider block mb-2">Anwesenheit erfassen</span>
-                <button
-                  onClick={() => setIsAttModalOpen(true)}
-                  className="w-full bg-primary hover:bg-primary/90 text-white py-3 rounded-2xl text-xs font-bold transition-all shadow-md shadow-primary/20 flex items-center justify-center gap-2"
-                >
-                  <Plus className="w-4 h-4 text-white" />
-                  <span>Einheit / Spiel eintragen</span>
-                </button>
-              </div>
-            )}
-
-            {/* Card 4: Absagegründe */}
+            {/* Card 3: Absagegründe */}
             <div className="bg-white dark:bg-zinc-900/80 border border-gray-200 dark:border-zinc-800/80 rounded-3xl p-5 backdrop-blur-xl shadow-xs dark:shadow-xl">
               <span className="text-xs font-bold text-gray-500 dark:text-zinc-500 uppercase tracking-wider block mb-2">Absagegründe</span>
               <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -889,77 +912,6 @@ export default function PlayerDetailPage() {
           )}
         </div>
       </main>
-
-      {/* --- Modal: Anwesenheit erfassen --- */}
-      {isAttModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-gray-900 dark:text-white">
-            <div className="flex items-center justify-between border-b border-gray-200 dark:border-zinc-800 pb-3">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">Anwesenheit / Absage erfassen</h2>
-              <button onClick={() => setIsAttModalOpen(false)} className="text-gray-400 hover:text-gray-600 dark:text-zinc-400 dark:hover:text-white text-xl font-bold">&times;</button>
-            </div>
-
-            <form onSubmit={handleRecordAttendance} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-zinc-400 mb-1">Typ</label>
-                <select
-                  value={attType}
-                  onChange={(e) => setAttType(e.target.value)}
-                  className="w-full bg-gray-50 dark:bg-zinc-950 border border-gray-300 dark:border-zinc-800 rounded-xl p-2.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-primary"
-                >
-                  <option value="TRAINING">Training</option>
-                  <option value="MATCH">Spiel</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-zinc-400 mb-1">Status</label>
-                <select
-                  value={attStatus}
-                  onChange={(e) => setAttStatus(e.target.value)}
-                  className="w-full bg-gray-50 dark:bg-zinc-950 border border-gray-300 dark:border-zinc-800 rounded-xl p-2.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-primary"
-                >
-                  <option value="PRESENT">Anwesend</option>
-                  <option value="EXCUSED">Entschuldigt abgesagt</option>
-                  <option value="ABSENT">Unentschuldigt gefehlt</option>
-                </select>
-              </div>
-
-              {attStatus !== 'PRESENT' && (
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-zinc-400 mb-1">Absagegrund</label>
-                  <select
-                    value={attReason}
-                    onChange={(e) => setAttReason(e.target.value)}
-                    className="w-full bg-gray-50 dark:bg-zinc-950 border border-gray-300 dark:border-zinc-800 rounded-xl p-2.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-primary"
-                  >
-                    <option value="KRANKHEIT">Krankheit</option>
-                    <option value="PRIVATES">Privates / Schule</option>
-                    <option value="VERLETZUNG">Verletzung</option>
-                    <option value="SONSTIGES">Sonstiges</option>
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-zinc-400 mb-1">Notizen (optional)</label>
-                <input
-                  type="text"
-                  value={attNotes}
-                  onChange={(e) => setAttNotes(e.target.value)}
-                  placeholder="z.B. Grippe, Schulausflug..."
-                  className="w-full bg-gray-50 dark:bg-zinc-950 border border-gray-300 dark:border-zinc-800 rounded-xl p-2.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-primary"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-gray-200 dark:border-zinc-800">
-                <button type="button" onClick={() => setIsAttModalOpen(false)} className="px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-gray-700 dark:text-zinc-300 rounded-xl text-xs font-bold border border-gray-200 dark:border-transparent transition-all">Abbrechen</button>
-                <button type="submit" className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all">Speichern</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* --- Modal: 16-Kriterien Quartals-Bewertung (1-10 Matrix) --- */}
       {isEvalModalOpen && (
