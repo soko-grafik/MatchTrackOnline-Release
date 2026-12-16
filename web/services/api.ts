@@ -378,6 +378,12 @@ export const convertMatchStreamType = async (matchId: string, streamId: string, 
   return safeJsonParse(response.data);
 };
 
+export const repairMatchStream = async (matchId: string, streamType?: '16x9' | '32x9' | string) => {
+  const query = streamType ? `?stream_type=${encodeURIComponent(streamType)}` : '';
+  const response = await api.post(`/videos/matches/${matchId}/repair-stream${query}`);
+  return safeJsonParse(response.data);
+};
+
 
 
 // Matches

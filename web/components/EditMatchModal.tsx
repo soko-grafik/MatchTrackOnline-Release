@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { X, Save, Loader2, RefreshCw, Upload, Video, AlertTriangle, Trash2, ArrowLeftRight } from 'lucide-react';
+import { X, Save, Loader2, RefreshCw, Upload, Video, AlertTriangle, Trash2, ArrowLeftRight, Wrench } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { replaceMatchVideo, getTeams, getMatchDetails, deleteMatchStream, convertMatchStreamType } from '../services/api';
+import { replaceMatchVideo, getTeams, getMatchDetails, deleteMatchStream, convertMatchStreamType, repairMatchStream } from '../services/api';
 import AlertDialog from '@/components/AlertDialog';
 
 interface EditMatchModalProps {
@@ -27,6 +27,7 @@ export default function EditMatchModal({ isOpen, onClose, onSave, match }: EditM
   const [streamsLoading, setStreamsLoading] = useState(false);
   const [deletingStreamId, setDeletingStreamId] = useState<string | null>(null);
   const [convertingStreamId, setConvertingStreamId] = useState<string | null>(null);
+  const [repairingStreamId, setRepairingStreamId] = useState<string | null>(null);
   const [confirmDeleteStream, setConfirmDeleteStream] = useState<{ id: string; label: string } | null>(null);
 
   useEffect(() => {
@@ -181,6 +182,31 @@ export default function EditMatchModal({ isOpen, onClose, onSave, match }: EditM
       });
     } finally {
       setConvertingStreamId(null);
+    }
+  };
+
+  const handleRepairStream = async (streamId: string, label: string) => {
+    if (!match?.id) return;
+    setRepairingStreamId(streamId);
+    try {
+      const res = await repairMatchStream(match.id, streamId);
+      setAlertConfig({
+        isOpen: true,
+        title: 'Reparatur gestartet',
+        message: res.message || `Die Video-Reparatur (H.264 & HLS) für "${label}" wurde im Hintergrund gestartet.`,
+        type: 'success'
+      });
+      await loadMatchStreams(match.id);
+    } catch (err: any) {
+      console.error("Fehler beim Reparieren des Streams:", err);
+      setAlertConfig({
+        isOpen: true,
+        title: 'Fehler',
+        message: err.response?.data?.detail || err.message || 'Fehler beim Starten der Video-Reparatur.',
+        type: 'error'
+      });
+    } finally {
+      setRepairingStreamId(null);
     }
   };
 
@@ -391,13 +417,13 @@ export default function EditMatchModal({ isOpen, onClose, onSave, match }: EditM
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 self-end sm:self-center shrink-0">
                           {/* Zuordnungs- / Typ-Änderungs-Button */}
                           {!isPano ? (
                             <button
                               type="button"
                               onClick={() => handleConvertStreamType('16x9', '32x9')}
-                              disabled={convertingStreamId === s.id || deletingStreamId === s.id || hasPanoAlready}
+                              disabled={convertingStreamId === s.id || deletingStreamId === s.id || repairingStreamId === s.id || hasPanoAlready}
                               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 text-xs font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                               title={hasPanoAlready ? 'Bereits ein Panorama-Video vorhanden' : 'Als Panorama (32:9) zuordnen'}
                             >
@@ -412,7 +438,7 @@ export default function EditMatchModal({ isOpen, onClose, onSave, match }: EditM
                             <button
                               type="button"
                               onClick={() => handleConvertStreamType('32x9', '16x9')}
-                              disabled={convertingStreamId === s.id || deletingStreamId === s.id || hasStdAlready}
+                              disabled={convertingStreamId === s.id || deletingStreamId === s.id || repairingStreamId === s.id || hasStdAlready}
                               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                               title={hasStdAlready ? 'Bereits ein Standard-Video vorhanden' : 'Als Standard (16:9) zuordnen'}
                             >
@@ -425,11 +451,27 @@ export default function EditMatchModal({ isOpen, onClose, onSave, match }: EditM
                             </button>
                           )}
 
+                          {/* Reparieren-Button (H.264 / HLS neu generieren) */}
+                          <button
+                            type="button"
+                            onClick={() => handleRepairStream(s.id, s.label || (isPano ? 'Panorama-Video' : 'Standard-Video'))}
+                            disabled={repairingStreamId === s.id || deletingStreamId === s.id || convertingStreamId === s.id}
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-semibold transition-all disabled:opacity-50"
+                            title={`${s.label || s.id} für Browser-Wiedergabe reparieren (H.264 & HLS neu erzeugen)`}
+                          >
+                            {repairingStreamId === s.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Wrench className="w-3.5 h-3.5" />
+                            )}
+                            <span>Reparieren</span>
+                          </button>
+
                           {/* Löschen-Button */}
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteStream({ id: s.id, label: s.label || (isPano ? 'Panorama-Video' : 'Standard-Video') })}
-                            disabled={deletingStreamId === s.id || convertingStreamId === s.id}
+                            disabled={deletingStreamId === s.id || convertingStreamId === s.id || repairingStreamId === s.id}
                             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 text-xs font-semibold transition-all disabled:opacity-50"
                             title={`${s.label || s.id} löschen`}
                           >

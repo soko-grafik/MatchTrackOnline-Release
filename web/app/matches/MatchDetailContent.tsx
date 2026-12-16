@@ -756,12 +756,12 @@ export default function MatchDetailContent() {
     }, 100);
   };
 
-  const currentVideoUrl = activeStream?.video_path
-    ? getMediaUrl(activeStream.video_path)
+  const currentVideoUrl = activeStream
+    ? (activeStream.video_path ? getMediaUrl(activeStream.video_path) : '')
     : (firstChunk?.video_path ? getMediaUrl(firstChunk.video_path) : '');
 
-  const currentHlsUrl = activeStream?.hls_playlist_path
-    ? getMediaUrl(activeStream.hls_playlist_path)
+  const currentHlsUrl = activeStream
+    ? (activeStream.hls_playlist_path ? getMediaUrl(activeStream.hls_playlist_path) : undefined)
     : (firstChunk?.hls_playlist_path ? getMediaUrl(firstChunk.hls_playlist_path) : undefined);
 
   const matchDate = match.created_at || match.recording_date;

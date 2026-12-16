@@ -403,6 +403,8 @@ def generate_hls_playlist(chunk_id: int, progress_callback=None, skip_transcodin
     except Exception:
         pass
 
+    phase1_end_pct = 98.0 if skip_transcoding else 55.0
+
     # --- Phase 1: Schnelle / Progressive HLS-Generierung (Sofortige Verfügbarkeit) ---
     fast_success = False
     with _phase1_counter_lock:
@@ -417,7 +419,7 @@ def generate_hls_playlist(chunk_id: int, progress_callback=None, skip_transcodin
             fast_command = [
                 ffmpeg_path, "-y", "-i", video_path_abs,
                 "-c:v", "copy",
-                "-bsf:v", "h264_mp4toannexb",
+                "-bsf:v", "h264_mp4toannexb,filter_units=remove_types=6",
             ]
             if has_audio:
                 fast_command.extend(["-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000"])
@@ -442,15 +444,18 @@ def generate_hls_playlist(chunk_id: int, progress_callback=None, skip_transcodin
                 total_duration=total_duration,
                 progress_callback=progress_callback,
                 start_pct=10.0,
-                end_pct=55.0,
+                end_pct=phase1_end_pct,
                 step_prefix="Schnelle HLS-Segmentierung",
                 chunk_id=chunk_id,
                 early_hls_abs=temp_playlist_path_abs,
                 early_hls_rel=temp_playlist_path_rel,
                 early_seg_pattern=temp_seg_pattern,
             )
-            fast_success = True
-            logger.info(f"Schnelle HLS-Erstellung für Chunk {chunk_id} erfolgreich.")
+            fast_success = chunk_id not in _cancelled_chunks
+            if fast_success:
+                logger.info(f"Schnelle HLS-Erstellung für Chunk {chunk_id} erfolgreich.")
+            else:
+                logger.info(f"Schnelle HLS-Erstellung für Chunk {chunk_id} abgebrochen.")
         else:
             # HEVC / 10-Bit / Überbreite -> Direkt progressiv nach 8-Bit H.264 HLS transkodieren!
             # Dadurch ist das Video bereits nach ~5 Sekunden (sobald 2 Segmente existieren) im Browser mit Bild & Ton abspielbar!
@@ -499,42 +504,45 @@ def generate_hls_playlist(chunk_id: int, progress_callback=None, skip_transcodin
                 total_duration=total_duration,
                 progress_callback=progress_callback,
                 start_pct=10.0,
-                end_pct=55.0,
+                end_pct=phase1_end_pct,
                 step_prefix="Normalisiere HEVC -> H.264 Stream",
                 chunk_id=chunk_id,
                 early_hls_abs=temp_playlist_path_abs,
                 early_hls_rel=temp_playlist_path_rel,
                 early_seg_pattern=temp_seg_pattern,
             )
-            fast_success = True
-            logger.info(f"Progressive H.264 HLS-Erstellung für Chunk {chunk_id} abgeschlossen.")
+            fast_success = chunk_id not in _cancelled_chunks
+            if not fast_success:
+                logger.info(f"Progressive H.264 HLS-Erstellung für Chunk {chunk_id} abgebrochen.")
+            else:
+                logger.info(f"Progressive H.264 HLS-Erstellung für Chunk {chunk_id} abgeschlossen.")
 
-            # Jetzt die MP4-Quelldatei extrem schnell (ohne erneutes Enkodieren!) per Stream-Copy
-            # aus den fertigen H.264 HLS-Segmenten aktualisieren, damit auch MP4-Download & ABR v2 kompatibel sind.
-            norm_tmp_path = f"{video_path_abs}.norm_h264.mp4"
-            remux_cmd = [
-                ffmpeg_path, "-y",
-                "-i", temp_playlist_path_abs,
-                "-c", "copy",
-            ]
-            if has_audio:
-                remux_cmd.extend(["-bsf:a", "aac_adtstoasc"])
-            remux_cmd.extend(["-movflags", "+faststart", norm_tmp_path])
+                # Jetzt die MP4-Quelldatei extrem schnell (ohne erneutes Enkodieren!) per Stream-Copy
+                # aus den fertigen H.264 HLS-Segmenten aktualisieren, damit auch MP4-Download & ABR v2 kompatibel sind.
+                norm_tmp_path = f"{video_path_abs}.norm_h264.mp4"
+                remux_cmd = [
+                    ffmpeg_path, "-y",
+                    "-i", temp_playlist_path_abs,
+                    "-c", "copy",
+                ]
+                if has_audio:
+                    remux_cmd.extend(["-bsf:a", "aac_adtstoasc"])
+                remux_cmd.extend(["-movflags", "+faststart", norm_tmp_path])
 
-            try:
-                logger.info(f"Aktualisiere MP4-Quelldatei per Fast-Remux auf 8-Bit H.264 für Chunk {chunk_id}...")
-                subprocess.run(remux_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
-                if os.path.exists(norm_tmp_path) and os.path.getsize(norm_tmp_path) > 1024:
-                    shutil.move(norm_tmp_path, video_path_abs)
-                    is_h264_ready = True
-                    logger.info(f"MP4-Quelldatei für Chunk {chunk_id} ist jetzt 8-Bit H.264 (yuv420p).")
-            except Exception as remux_err:
-                logger.warning(f"Fast-Remux der MP4-Quelldatei für Chunk {chunk_id} nicht möglich: {remux_err}")
-                if os.path.exists(norm_tmp_path):
-                    try:
-                        os.remove(norm_tmp_path)
-                    except Exception:
-                        pass
+                try:
+                    logger.info(f"Aktualisiere MP4-Quelldatei per Fast-Remux auf 8-Bit H.264 für Chunk {chunk_id}...")
+                    subprocess.run(remux_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+                    if os.path.exists(norm_tmp_path) and os.path.getsize(norm_tmp_path) > 1024:
+                        shutil.move(norm_tmp_path, video_path_abs)
+                        is_h264_ready = True
+                        logger.info(f"MP4-Quelldatei für Chunk {chunk_id} ist jetzt 8-Bit H.264 (yuv420p).")
+                except Exception as remux_err:
+                    logger.warning(f"Fast-Remux der MP4-Quelldatei für Chunk {chunk_id} nicht möglich: {remux_err}")
+                    if os.path.exists(norm_tmp_path):
+                        try:
+                            os.remove(norm_tmp_path)
+                        except Exception:
+                            pass
     except Exception as e:
         logger.error(f"Fehler bei Phase-1 HLS-Generierung für Chunk {chunk_id}: {e}")
     finally:
@@ -611,8 +619,11 @@ def generate_hls_playlist(chunk_id: int, progress_callback=None, skip_transcodin
                 "[v3]scale='min(3840,iw)':-2[v3_out]"
             )
 
+        cpu_count = os.cpu_count() or 4
+        abr_threads = str(max(2, cpu_count - 1))
+
         abr_command = [
-            ffmpeg_path, "-y", "-threads", "2", "-i", video_path_abs,
+            ffmpeg_path, "-y", "-threads", abr_threads, "-i", video_path_abs,
             "-filter_complex", filter_complex,
             "-map", "[v1_out]",
             "-c:v:0", "libx264", "-preset:v:0", "superfast", "-profile:v:0", "main", "-pix_fmt:v:0", "yuv420p",
@@ -661,7 +672,7 @@ def generate_hls_playlist(chunk_id: int, progress_callback=None, skip_transcodin
             os.path.join(abr_folder_abs, "v%v", "index.m3u8")
         ])
 
-        ffmpeg_cmd = abr_command if os.name == 'nt' else ["nice", "-n", "15"] + abr_command
+        ffmpeg_cmd = abr_command if os.name == 'nt' else ["nice", "-n", "10"] + abr_command
 
         abr_success = False
         try:
@@ -679,10 +690,13 @@ def generate_hls_playlist(chunk_id: int, progress_callback=None, skip_transcodin
                 chunk_id=chunk_id
             )
 
-            abr_success = True
-            logger.info(f"ABR HLS-Transkodierung für Chunk {chunk_id} erfolgreich abgeschlossen.")
-            if progress_callback:
-                progress_callback(100.0, "HLS Multi-Bitrate Streams vollständig erstellt.")
+            abr_success = chunk_id not in _cancelled_chunks
+            if abr_success:
+                logger.info(f"ABR HLS-Transkodierung für Chunk {chunk_id} erfolgreich abgeschlossen.")
+                if progress_callback:
+                    progress_callback(100.0, "HLS Multi-Bitrate Streams vollständig erstellt.")
+            else:
+                logger.info(f"ABR HLS-Transkodierung für Chunk {chunk_id} abgebrochen.")
         except subprocess.CalledProcessError as e:
             logger.error(f"FFmpeg-Fehler bei ABR HLS-Transkodierung für Chunk {chunk_id}: {e.stderr}")
         except Exception as e:

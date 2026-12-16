@@ -116,6 +116,14 @@ export function useVideoPlayer({
     const onLoadedMetadata = () => {
       setTimeout(checkVideoTrackHealth, 250);
     };
+    const onNativeError = () => {
+      if (hlsPlaylistUrl && videoUrl && !hlsRef.current && videoElement.src && videoElement.src !== videoUrl && !mp4FallbackAttempted) {
+        mp4FallbackAttempted = true;
+        console.warn('[MatchPlayer] Nativer HLS-Stream fehlgeschlagen, wechsle auf direkten MP4-Stream:', videoUrl);
+        videoElement.src = videoUrl;
+        videoElement.load();
+      }
+    };
 
     videoElement.addEventListener('waiting', onWaiting);
     videoElement.addEventListener('seeking', onSeeking);
@@ -123,6 +131,7 @@ export function useVideoPlayer({
     videoElement.addEventListener('playing', onPlaying);
     videoElement.addEventListener('canplay', onCanPlay);
     videoElement.addEventListener('loadedmetadata', onLoadedMetadata);
+    videoElement.addEventListener('error', onNativeError);
 
     // Reset ABR states on playlist change
     setQualities([]);
@@ -159,22 +168,49 @@ export function useVideoPlayer({
             setIsBuffering(false);
           });
 
+          let networkRetries = 0;
+          let mediaRetries = 0;
+
+          const fallbackToMp4 = () => {
+            hls.destroy();
+            hlsRef.current = null;
+            if (videoElement && videoUrl) {
+              console.warn('[MatchPlayer] HLS fehlgeschlagen, wechsle auf direkten MP4-Stream:', videoUrl);
+              const savedTime = videoElement.currentTime;
+              const wasPlaying = !videoElement.paused;
+              videoElement.src = videoUrl;
+              videoElement.load();
+              if (savedTime > 0) {
+                videoElement.currentTime = savedTime;
+              }
+              if (wasPlaying) {
+                videoElement.play().catch(() => {});
+              }
+            }
+          };
+
           hls.on(Hls.Events.ERROR, (event, data) => {
             if (data.fatal) {
               console.warn('HLS.js fatal error:', data.type, data.details);
               switch (data.type) {
                 case Hls.ErrorTypes.NETWORK_ERROR:
-                  hls.startLoad();
+                  if (networkRetries < 2) {
+                    networkRetries += 1;
+                    hls.startLoad();
+                  } else {
+                    fallbackToMp4();
+                  }
                   break;
                 case Hls.ErrorTypes.MEDIA_ERROR:
-                  hls.recoverMediaError();
+                  if (mediaRetries < 2) {
+                    mediaRetries += 1;
+                    hls.recoverMediaError();
+                  } else {
+                    fallbackToMp4();
+                  }
                   break;
                 default:
-                  hls.destroy();
-                  hlsRef.current = null;
-                  if (videoElement && videoUrl) {
-                    videoElement.src = videoUrl;
-                  }
+                  fallbackToMp4();
                   break;
               }
             }
@@ -198,6 +234,7 @@ export function useVideoPlayer({
       videoElement.removeEventListener('playing', onPlaying);
       videoElement.removeEventListener('canplay', onCanPlay);
       videoElement.removeEventListener('loadedmetadata', onLoadedMetadata);
+      videoElement.removeEventListener('error', onNativeError);
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
       if (hlsRef.current) {
         hlsRef.current.destroy();

@@ -157,11 +157,14 @@ async def update_video_adjustments(
 async def repair_match_video_stream(
     match_id: str,
     background_tasks: BackgroundTasks,
+    stream_type: Optional[str] = Query(None, description="Optional: '16x9' oder '32x9' für gezielte Reparatur"),
+    skip_abr: bool = Query(True, description="Nur schnellen Browser-kompatiblen HLS-Stream (Phase 1) ohne langwierige ABR-Qualitätsstufen erzeugen"),
     db: Session = Depends(get_db)
 ):
     """
     Prüft und repariert die Videospuren (H.264 8-Bit yuv420p & HLS ABR) eines Matches,
-    falls im Player nur Ton ohne Bild wiedergegeben wird.
+    falls im Player nur Ton ohne Bild wiedergegeben wird oder der Stream defekt ist.
+    Optional kann per `stream_type` ('16x9' oder '32x9') gezielt ein einzelnes Video repariert werden.
     """
     match = db.query(Match).filter(Match.id == match_id).first()
     if not match:
@@ -171,17 +174,30 @@ async def repair_match_video_stream(
     if not chunks:
         raise HTTPException(status_code=404, detail="Keine Video-Chunks für dieses Match gefunden")
 
+    if stream_type == "32x9":
+        target_chunks = [c for c in chunks if "panorama_32x9" in (c.video_path or "")]
+    elif stream_type == "16x9":
+        target_chunks = [c for c in chunks if "panorama_32x9" not in (c.video_path or "")]
+    else:
+        target_chunks = chunks
+
+    if not target_chunks:
+        raise HTTPException(status_code=404, detail=f"Kein Video-Stream für Typ '{stream_type}' gefunden")
+
     from services.hls_service import generate_hls_playlist
-    for ch in chunks:
+    from services.cache_service import backend_cache
+    for ch in target_chunks:
         ch.conversion_status = "processing"
         ch.conversion_progress = 5
-        background_tasks.add_task(generate_hls_playlist, ch.id, None, False)
+        background_tasks.add_task(generate_hls_playlist, ch.id, None, skip_abr)
     db.commit()
+    backend_cache.clear()
 
     return {
         "status": "started",
         "message": "Video-Konvertierung (H.264 8-Bit & HLS) zur Reparatur im Hintergrund gestartet.",
-        "chunks_count": len(chunks)
+        "chunks_count": len(target_chunks),
+        "stream_type": stream_type or "all"
     }
 
 
