@@ -1,11 +1,11 @@
-release: [v1.0.5] feat(release): add api.php bridge and async core bootstrap for Zero-SSH FTP installs (dev: 55c0e193)
+release: [v1.0.6] fix(release): route /api directly via matchtrack.py CGI in .htaccess (dev: da86327e)
 
 Letzte Änderungen:
+* fix(release): route /api directly via matchtrack.py CGI in .htaccess (da86327e)
 * feat(release): add api.php bridge and async core bootstrap for Zero-SSH FTP installs (55c0e193)
 * feat(release): add Zero-SSH FTP static export, CGI auto-bootstrap, and auto-worker (6c0728c7)
 * fix(release): avoid batch delayed-expansion bug in build_production.bat (277297e2)
 * build(release): auto-increment semver tag and GitHub release in build_production.bat (d8a84a5c)
 * build(release): auto-increment semver git tag and release in build_production.sh (993bff19)
-* feat(account): add self-service account deletion endpoint and /konto-loeschen page (1d78eabd)
 
-Build-Zeitstempel: 2026-12-17 11:46:49
+Build-Zeitstempel: 2026-12-17 11:55:20
