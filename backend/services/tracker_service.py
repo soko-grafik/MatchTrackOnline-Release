@@ -1,6 +1,13 @@
+from __future__ import annotations
 import os
-import cv2
-import numpy as np
+try:
+    import cv2
+except ImportError:
+    cv2 = None
+try:
+    import numpy as np
+except ImportError:
+    np = None
 import subprocess
 import uuid
 import json

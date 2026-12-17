@@ -1,5 +1,12 @@
-import cv2
-import numpy as np
+from __future__ import annotations
+try:
+    import cv2
+except ImportError:
+    cv2 = None
+try:
+    import numpy as np
+except ImportError:
+    np = None
 from typing import List, Dict, Any, Optional, Tuple
 
 def get_dst_points(pitch_type: str = "full") -> np.ndarray:

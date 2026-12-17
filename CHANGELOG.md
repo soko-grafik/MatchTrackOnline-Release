@@ -1,8 +1,9 @@
 # 📋 MatchTrack Online - Versions-Changelog
 
-## Release: v1.0.9 - 2026-12-17 12:21:51 (Dev Commit: `cb5591a0`)
+## Release: v1.0.10 - 2026-12-17 12:34:46 (Dev Commit: `a85e46bc`)
 
 ### 🚀 Letzte Änderungen aus dem Entwicklungs-Repository:
+* fix(backend): make cv2 and numpy imports optional at startup for core-only installs (a85e46bc - 2026-12-17)
 * fix(install): default UPLOAD_DIR to backend/uploads in CGI/FTP mode and guard import-time makedirs (cb5591a0 - 2026-12-17)
 * fix(install): allow temporary SECRET_KEY before setup.lock exists (ef19ceb8 - 2026-12-17)
 * fix(install): allow FastAPI boot before .env exists and add /install/bootstrap-status (f7fd9032 - 2026-12-17)
@@ -12,7 +13,6 @@
 * fix(release): avoid batch delayed-expansion bug in build_production.bat (277297e2 - 2026-12-17)
 * build(release): auto-increment semver tag and GitHub release in build_production.bat (d8a84a5c - 2026-12-17)
 * build(release): auto-increment semver git tag and release in build_production.sh (993bff19 - 2026-12-17)
-* feat(account): add self-service account deletion endpoint and /konto-loeschen page (1d78eabd - 2026-12-17)
 
 ---
 *Automatisch generiert durch die MatchTrack Release Pipeline.*
