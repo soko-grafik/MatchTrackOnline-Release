@@ -1,8 +1,9 @@
 # 📋 MatchTrack Online - Versions-Changelog
 
-## Release: 2026-12-17 09:52:59 (Dev Commit: `1d78eabd`)
+## Release: 2026-12-17 10:03:52 (Dev Commit: `993bff19`)
 
 ### 🚀 Letzte Änderungen aus dem Entwicklungs-Repository:
+* build(release): auto-increment semver git tag and release in build_production.sh (993bff19 - 2026-12-17)
 * feat(account): add self-service account deletion endpoint and /konto-loeschen page (1d78eabd - 2026-12-17)
 * fix(hls): strip broken SEI buffering_period NALUs and add native HLS error fallback (62359256 - 2026-12-16)
 * fix(hls): scale Phase 1 progress to 98% when ABR is skipped (44c666b4 - 2026-12-16)
@@ -12,7 +13,6 @@
 * docs: update README.md to reflect current implementation (acd19319 - 2026-12-16)
 * fix: restore generate_sql_dump, upload_to_ftp, run_ftp_backup_job in backup_service (d9d66463 - 2026-12-16)
 * feat: add selective full export/import backup and migration (bb9cf2a5 - 2026-12-16)
-* feat(permissions): add UPLOAD module permission and remove remaining TACTICS references (b52e95c2 - 2026-12-07)
 
 ---
 *Automatisch generiert durch die MatchTrack Release Pipeline.*
