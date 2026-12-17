@@ -1,11 +1,11 @@
-release: [v1.0.3] build(release): auto-increment semver tag and GitHub release in build_production.bat (dev: d8a84a5c)
+release: [v1.0.3] fix(release): avoid batch delayed-expansion bug in build_production.bat (dev: 277297e2)
 
 Letzte Änderungen:
+* fix(release): avoid batch delayed-expansion bug in build_production.bat (277297e2)
 * build(release): auto-increment semver tag and GitHub release in build_production.bat (d8a84a5c)
 * build(release): auto-increment semver git tag and release in build_production.sh (993bff19)
 * feat(account): add self-service account deletion endpoint and /konto-loeschen page (1d78eabd)
 * fix(hls): strip broken SEI buffering_period NALUs and add native HLS error fallback (62359256)
 * fix(hls): scale Phase 1 progress to 98% when ABR is skipped (44c666b4)
-* fix(hls): do not mark cancelled ffmpeg jobs as successful (1f9a7119)
 
-Build-Zeitstempel: 2026-12-17 10:10:20
+Build-Zeitstempel: 2026-12-17 10:13:10
