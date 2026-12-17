@@ -2,11 +2,19 @@ from passlib.context import CryptContext
 from datetime import datetime, timedelta
 from jose import JWTError, jwt
 import os
+import secrets
 
 # Konfiguration
+_BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_LOCK_FILE = os.path.join(_BACKEND_DIR, "setup.lock")
+
 SECRET_KEY = os.environ.get("SECRET_KEY")
 if not SECRET_KEY:
-    raise ValueError("SECRET_KEY environment variable is missing in configuration!")
+    if not os.path.exists(_LOCK_FILE):
+        # Vor Abschluss des Web-Installers temporären Schlüssel nutzen, damit /install starten kann
+        SECRET_KEY = secrets.token_hex(32)
+    else:
+        raise ValueError("SECRET_KEY environment variable is missing in configuration!")
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7 # 7 Tage
