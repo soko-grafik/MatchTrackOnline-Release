@@ -36,6 +36,7 @@ export default function InstallWizard() {
   const [lang, setLang] = useState<'de' | 'en'>('de');
   const [needsBootstrap, setNeedsBootstrap] = useState(false);
   const [bootstrapping, setBootstrapping] = useState(false);
+  const [bootstrapStepText, setBootstrapStepText] = useState<string>('');
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [detectedCapabilities, setDetectedCapabilities] = useState<any>(null);
   
@@ -443,6 +444,10 @@ export default function InstallWizard() {
         }
         if (data.needs_bootstrap === true) {
           setNeedsBootstrap(true);
+          if (data.bootstrap_status?.status === 'running') {
+            setBootstrapping(true);
+            setBootstrapStepText(data.bootstrap_status.step || '');
+          }
         }
         if (data.runtime === 'cgi' || data.runtime === 'vps') {
           setHostingType(data.runtime);
@@ -459,22 +464,56 @@ export default function InstallWizard() {
       });
   }, [router]);
 
+  // Poll async bootstrap status while running so Nginx/Apache timeouts never occur
+  useEffect(() => {
+    if (!bootstrapping) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await api.get('/install/bootstrap-status');
+        const st = res.data;
+        if (!st) return;
+        if (st.step) setBootstrapStepText(st.step);
+        if (st.status === 'done') {
+          clearInterval(timer);
+          setBootstrapping(false);
+          setNeedsBootstrap(false);
+          window.location.reload();
+        } else if (st.status === 'error') {
+          clearInterval(timer);
+          setBootstrapping(false);
+          setBootstrapError(st.detail || 'Bootstrap fehlgeschlagen.');
+        }
+      } catch {
+        // Ignore transient poll errors while venv is being finalized
+      }
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [bootstrapping]);
+
   const runAutoBootstrap = async () => {
     setBootstrapping(true);
     setBootstrapError(null);
+    setBootstrapStepText(
+      lang === 'de' ? 'Starte Einrichtung der Python-Core-Umgebung...' : 'Starting Python core setup...'
+    );
     try {
-      await api.post('/install/bootstrap');
-      setNeedsBootstrap(false);
-      window.location.reload();
+      const res = await api.post('/install/bootstrap');
+      if (res.data?.step) {
+        setBootstrapStepText(res.data.step);
+      }
+      if (res.data?.status === 'done') {
+        setBootstrapping(false);
+        setNeedsBootstrap(false);
+        window.location.reload();
+      }
     } catch (err: any) {
+      setBootstrapping(false);
       setBootstrapError(
         err?.response?.data?.detail ||
           (lang === 'de'
             ? 'Automatische Einrichtung fehlgeschlagen. Bitte prüfe die Python-Rechte auf dem Server.'
             : 'Automatic bootstrap failed. Please check Python permissions on your server.')
       );
-    } finally {
-      setBootstrapping(false);
     }
   };
 
@@ -550,9 +589,10 @@ export default function InstallWizard() {
               <RefreshCw className={`w-4 h-4 ${bootstrapping ? 'animate-spin' : ''}`} />
               <span>
                 {bootstrapping
-                  ? lang === 'de'
-                    ? 'Richte Python-Umgebung ein (kann 1-2 Min. dauern)...'
-                    : 'Setting up Python environment (may take 1-2 min)...'
+                  ? bootstrapStepText ||
+                    (lang === 'de'
+                      ? 'Richte Python-Core-Umgebung ein (ca. 15–30 Sek.)...'
+                      : 'Setting up Python core environment (~15–30s)...')
                   : lang === 'de'
                     ? 'Python-Umgebung automatisch einrichten'
                     : 'Auto-install Python environment'}

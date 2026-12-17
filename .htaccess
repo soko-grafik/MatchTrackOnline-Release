@@ -1,15 +1,8 @@
 DirectoryIndex index.html
 Options -Indexes +FollowSymLinks
 
-# CGI-Ausführung für matchtrack.py aktivieren
-<Files "matchtrack.py">
-  Options +ExecCGI
-  SetHandler cgi-script
-  Require all granted
-</Files>
-
 # Sensible Backend-Dateien vor direktem HTTP-Zugriff schützen
-<FilesMatch "^(\.env|\.env\..*|setup\.lock|worker\.pid|.*\.db|.*\.sqlite3?|.*\.log)$">
+<FilesMatch "^(\.env|\.env\..*|setup\.lock|worker\.pid|\.bootstrap_status\.json|matchtrack\.py|.*\.db|.*\.sqlite3?|.*\.log)$">
   Require all denied
 </FilesMatch>
 
@@ -28,9 +21,9 @@ Options -Indexes +FollowSymLinks
   RewriteRule ^api/uploads/(.*)$ backend/uploads/$1 [L]
   RewriteRule ^uploads/(.*)$ backend/uploads/$1 [L]
 
-  # Alle API-Anfragen an die Python-CGI-Bridge weiterleiten
-  RewriteRule ^api/(.*)$ matchtrack.py [L,QSA]
-  RewriteRule ^api$ matchtrack.py [L,QSA]
+  # Alle API-Anfragen an die PHP-zu-Python-Bridge weiterleiten (läuft als Domain-User)
+  RewriteRule ^api/(.*)$ api.php [L,QSA]
+  RewriteRule ^api$ api.php [L,QSA]
 
   # Next.js statische Assets direkt ausliefern
   RewriteCond %{REQUEST_URI} ^/_next/ [NC]

@@ -1,11 +1,11 @@
-release: [v1.0.4] feat(release): add Zero-SSH FTP static export, CGI auto-bootstrap, and auto-worker (dev: 6c0728c7)
+release: [v1.0.5] feat(release): add api.php bridge and async core bootstrap for Zero-SSH FTP installs (dev: 55c0e193)
 
 Letzte Änderungen:
+* feat(release): add api.php bridge and async core bootstrap for Zero-SSH FTP installs (55c0e193)
 * feat(release): add Zero-SSH FTP static export, CGI auto-bootstrap, and auto-worker (6c0728c7)
 * fix(release): avoid batch delayed-expansion bug in build_production.bat (277297e2)
 * build(release): auto-increment semver tag and GitHub release in build_production.bat (d8a84a5c)
 * build(release): auto-increment semver git tag and release in build_production.sh (993bff19)
 * feat(account): add self-service account deletion endpoint and /konto-loeschen page (1d78eabd)
-* fix(hls): strip broken SEI buffering_period NALUs and add native HLS error fallback (62359256)
 
-Build-Zeitstempel: 2026-12-17 11:22:47
+Build-Zeitstempel: 2026-12-17 11:46:49
