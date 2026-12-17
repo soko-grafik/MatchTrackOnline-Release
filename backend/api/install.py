@@ -109,6 +109,11 @@ def get_install_status():
         "capabilities": caps,
     }
 
+@router.get("/bootstrap-status")
+def get_bootstrap_status():
+    """Returns done once FastAPI itself is up and serving requests."""
+    return {"status": "done", "step": "Python-Umgebung erfolgreich eingerichtet."}
+
 @router.post("/prereqs", dependencies=[Depends(check_not_installed)])
 def check_prerequisites(custom_ffmpeg_path: Optional[str] = None):
     """Checks tech requirements: python, folders writeability, CGI capabilities, FFmpeg."""

@@ -21,12 +21,16 @@ DB_HOST = os.getenv("DB_HOST", "127.0.0.1")
 DB_PORT = os.getenv("DB_PORT", "3306")
 DB_NAME = os.getenv("DB_NAME")
 
-# Bevorzuge SQLite falls DB_TYPE=sqlite oder USE_SQLITE=true
+# Bevorzuge SQLite falls DB_TYPE=sqlite, USE_SQLITE=true oder noch vor Erstinstallation ohne MySQL-.env
+LOCK_FILE_PATH = os.path.join(BASE_DIR, "setup.lock")
 DB_TYPE = os.getenv("DB_TYPE", "sqlite" if os.name == 'nt' else "mysql")
 use_sqlite = DB_TYPE == "sqlite" or os.getenv("USE_SQLITE") == "true"
 
-if not use_sqlite:
-    if not DB_USER or not DB_PASS or not DB_NAME:
+if not use_sqlite and (not DB_USER or not DB_PASS or not DB_NAME):
+    if not os.path.exists(LOCK_FILE_PATH):
+        # Vor Abschluss des Web-Installers sauber auf SQLite zurückfallen, damit /install starten kann
+        use_sqlite = True
+    else:
         raise ValueError("Datenbank-Zugangsdaten (DB_USER, DB_PASS, DB_NAME) fehlen in der .env Konfiguration!")
 
 # Passwort für URL encoden
