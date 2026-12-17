@@ -5,6 +5,14 @@ import os
 import subprocess
 import sys
 
+# CRITICAL FOR CGI:
+# Save the real CGI stdout stream and redirect sys.stdout -> sys.stderr immediately,
+# so ANY print() in main.py, migrate.py, or API routes goes to stderr (Apache error log)
+# instead of corrupting the CGI HTTP response headers!
+_CGI_STDOUT = sys.stdout
+_CGI_STDOUT_BIN = sys.stdout.buffer
+sys.stdout = sys.stderr
+
 # Mark runtime as CGI so backend adapts chunk sizes & worker strategy
 os.environ["MATCHTRACK_RUNTIME"] = "cgi"
 
@@ -35,11 +43,15 @@ def _extract_api_path() -> str:
 
 
 def _send_json(status_line: str, payload: dict) -> None:
-    body = json.dumps(payload, ensure_ascii=False)
-    sys.stdout.write(f"Status: {status_line}\r\n")
-    sys.stdout.write("Content-Type: application/json; charset=utf-8\r\n")
-    sys.stdout.write("Cache-Control: no-store\r\n\r\n")
-    sys.stdout.write(body)
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = (
+        f"Status: {status_line}\r\n"
+        "Content-Type: application/json; charset=utf-8\r\n"
+        "Cache-Control: no-store\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n"
+    ).encode("ascii")
+    _CGI_STDOUT_BIN.write(headers + body)
+    _CGI_STDOUT_BIN.flush()
 
 
 def _write_bootstrap_status(data: dict) -> None:
@@ -181,14 +193,14 @@ if __name__ == "__main__" and "--run-bootstrap" in sys.argv:
 try:
     from main import app
     from a2wsgi import ASGIMiddleware
-    from wsgiref.handlers import CGIHandler
+    from wsgiref.handlers import BaseCGIHandler
 
     path = _extract_api_path()
     os.environ["PATH_INFO"] = path
     os.environ["SCRIPT_NAME"] = ""
 
     wsgi_app = ASGIMiddleware(app)
-    CGIHandler().run(wsgi_app)
+    BaseCGIHandler(sys.stdin.buffer, _CGI_STDOUT_BIN, sys.stderr, os.environ).run(wsgi_app)
 
 except ImportError as e:
     _handle_zero_dep_bootstrap(_extract_api_path(), str(e))

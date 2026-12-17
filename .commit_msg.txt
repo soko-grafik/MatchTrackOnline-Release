@@ -1,11 +1,11 @@
-release: [v1.0.10] fix(backend): make cv2 and numpy imports optional at startup for core-only installs (dev: a85e46bc)
+release: [v1.0.11] fix(cgi): redirect sys.stdout to stderr in matchtrack.py so startup prints never corrupt HTTP headers (dev: 2a6123f1)
 
 Letzte Änderungen:
+* fix(cgi): redirect sys.stdout to stderr in matchtrack.py so startup prints never corrupt HTTP headers (2a6123f1)
 * fix(backend): make cv2 and numpy imports optional at startup for core-only installs (a85e46bc)
 * fix(install): default UPLOAD_DIR to backend/uploads in CGI/FTP mode and guard import-time makedirs (cb5591a0)
 * fix(install): allow temporary SECRET_KEY before setup.lock exists (ef19ceb8)
 * fix(install): allow FastAPI boot before .env exists and add /install/bootstrap-status (f7fd9032)
 * fix(release): route /api directly via matchtrack.py CGI in .htaccess (da86327e)
-* feat(release): add api.php bridge and async core bootstrap for Zero-SSH FTP installs (55c0e193)
 
-Build-Zeitstempel: 2026-12-17 12:34:46
+Build-Zeitstempel: 2026-12-17 13:44:56
