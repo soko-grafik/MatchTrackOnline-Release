@@ -1,12 +1,17 @@
 import os
 import uuid
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Body, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from db.session import get_db, UPLOAD_DIR
-from models import User, Team
+from models import (
+    User, UserRole, Team, Subscription, PushSubscription,
+    TrainingExercise, TrainingSession, CalendarEvent, SchoolHoliday,
+    PlayerEvaluation, UserTacticsPreference, TacticsBoard, TacticsFormationPreset,
+    VideoStitchJob, UserActivityLog, ApiKey, user_teams, calendar_event_attendees,
+)
 from api.dependencies import get_current_user, require_viewer
 from core.security import verify_password, get_password_hash
 from services.notification_service import send_email
@@ -178,6 +183,82 @@ async def upload_my_avatar(
 class TeamRequest(BaseModel):
     team_id: str
     message: Optional[str] = None
+
+class UserDeleteRequest(BaseModel):
+    password: str
+
+@router.delete("/me")
+def delete_my_account(
+    payload: UserDeleteRequest = Body(...),
+    current_user: User = Depends(require_viewer),
+    db: Session = Depends(get_db),
+):
+    """
+    Löscht das Benutzerkonto des aktuell angemeldeten Benutzers dauerhaft
+    nach Passwort-Bestätigung (DSGVO Art. 17 / Self-Service).
+    """
+    if not verify_password(payload.password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Das eingegebene Passwort ist nicht korrekt.")
+
+    # Verhindern, dass sich der letzte freigegebene Admin selbst aussperrt
+    is_admin = current_user.role == UserRole.ADMIN or (
+        hasattr(current_user.role, "value") and current_user.role.value == "ADMIN"
+    )
+    if is_admin:
+        other_admins = (
+            db.query(User)
+            .filter(User.role == UserRole.ADMIN, User.id != current_user.id, User.is_approved == 1)
+            .count()
+        )
+        if other_admins == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Der letzte aktive Administrator kann sein Konto nicht selbst löschen. Bitte ernennen Sie zuerst einen weiteren Administrator.",
+            )
+
+    uid = current_user.id
+
+    # Optionale Ersteller-/Freigabe-Referenzen anonymisieren (auf NULL setzen)
+    for model_cls, col in (
+        (TrainingExercise, TrainingExercise.created_by_user_id),
+        (TrainingSession, TrainingSession.created_by_user_id),
+        (CalendarEvent, CalendarEvent.created_by_user_id),
+        (SchoolHoliday, SchoolHoliday.created_by_user_id),
+        (PlayerEvaluation, PlayerEvaluation.created_by_user_id),
+        (PlayerEvaluation, PlayerEvaluation.approved_by_user_id),
+    ):
+        db.query(model_cls).filter(col == uid).update({col: None}, synchronize_session=False)
+
+    # Benutzerbezogene Verknüpfungen & Daten entfernen (unabhängig von DB-Cascade-Einstellungen)
+    db.execute(user_teams.delete().where(user_teams.c.user_id == uid))
+    db.execute(calendar_event_attendees.delete().where(calendar_event_attendees.c.user_id == uid))
+
+    for model_cls in (
+        Subscription,
+        PushSubscription,
+        UserTacticsPreference,
+        TacticsBoard,
+        TacticsFormationPreset,
+        VideoStitchJob,
+        UserActivityLog,
+        ApiKey,
+    ):
+        db.query(model_cls).filter(model_cls.user_id == uid if hasattr(model_cls, "user_id") else model_cls.created_by_user_id == uid).delete(synchronize_session=False)
+
+    # Avatar-Datei vom Dateisystem entfernen
+    if current_user.avatar_path:
+        avatar_filename = os.path.basename(current_user.avatar_path)
+        avatar_full_path = os.path.join(UPLOAD_AVATAR_DIR, avatar_filename)
+        if os.path.isfile(avatar_full_path):
+            try:
+                os.remove(avatar_full_path)
+            except OSError:
+                pass
+
+    db.delete(current_user)
+    db.commit()
+
+    return {"status": "success", "message": "Ihr Benutzerkonto wurde dauerhaft gelöscht."}
 
 @router.post("/me/team-request")
 def request_team_assignment(

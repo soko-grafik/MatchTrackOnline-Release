@@ -165,6 +165,7 @@ export default function DatenschutzPage() {
               >
                 Cookie-Einstellungen anpassen
               </button>
+              <Link href="/konto-loeschen" className="hover:text-primary transition-colors">Konto löschen</Link>
               <Link href="/impressum" className="hover:text-primary transition-colors">Impressum</Link>
               <Link href="/terms" className="hover:text-primary transition-colors">Nutzungsbedingungen</Link>
             </div>

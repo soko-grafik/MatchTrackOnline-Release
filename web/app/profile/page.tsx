@@ -8,7 +8,8 @@ import { getMyProfile, updateMyProfile, updateMyPassword, updateMyPreferences, u
 import Navbar from '@/components/Navbar';
 import AvatarCropModal from '@/components/AvatarCropModal';
 import Image from 'next/image';
-import {User, Lock, Bell, Shield, Camera, Check, AlertCircle, Loader2, CheckCircle2, Save, Sun, Moon, Monitor, Palette, Sparkles} from 'lucide-react';
+import Link from 'next/link';
+import {User, Lock, Bell, Shield, Camera, Check, AlertCircle, Loader2, CheckCircle2, Save, Sun, Moon, Monitor, Palette, Sparkles, Trash2} from 'lucide-react';
 import PageHeader from "@/components/PageHeader";
 
 
@@ -356,6 +357,7 @@ export default function ProfilePage() {
 
         {/* Tab 2: Security & Password */}
         {activeTab === 'security' && (
+          <div className="space-y-6">
           <form onSubmit={handlePasswordSave} className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-8 space-y-6 shadow-xs">
             <h2 className="text-lg font-bold text-white border-b border-zinc-800 pb-3">Passwort ändern</h2>
             <div className="space-y-4 max-w-md">
@@ -404,6 +406,24 @@ export default function ProfilePage() {
               </button>
             </div>
           </form>
+
+          {/* Gefahrenzone: Konto löschen */}
+          <div className="bg-white dark:bg-zinc-900 border border-red-500/30 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-red-600 dark:text-red-400">Konto dauerhaft löschen</h3>
+              <p className="text-xs text-gray-600 dark:text-zinc-400 max-w-xl">
+                Du kannst dein Benutzerkonto und alle zugehörigen personenbezogenen Daten gemäß DSGVO Art. 17 unwiderruflich löschen.
+              </p>
+            </div>
+            <Link
+              href="/konto-loeschen"
+              className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600/10 hover:bg-red-600 text-red-600 dark:text-red-400 hover:text-white border border-red-500/30 text-xs font-bold transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Zur Kontolöschung</span>
+            </Link>
+          </div>
+          </div>
         )}
 
         {/* Tab 3: Notifications */}

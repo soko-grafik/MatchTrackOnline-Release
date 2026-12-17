@@ -592,6 +592,11 @@ export const updateMyPassword = async (data: { current_password: string; new_pas
   return safeJsonParse(response.data);
 };
 
+export const deleteMyAccount = async (password: string) => {
+  const response = await api.delete('/users/me', { data: { password } });
+  return safeJsonParse(response.data);
+};
+
 export const updateMyPreferences = async (data: { notify_on_new_video?: boolean; notify_on_analysis?: boolean }) => {
   const response = await api.put('/users/me/preferences', data);
   return safeJsonParse(response.data);
