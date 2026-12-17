@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional, Dict, List, Any
 from datetime import datetime, timedelta
+import os
 import re
 from db.session import get_db
 from models import Match, SystemSettings, LivestreamSponsor
@@ -401,3 +402,31 @@ def verify_livestream_password(data: LivestreamVerifyIn, db: Session = Depends(g
         return {"success": True}
     else:
         raise HTTPException(status_code=401, detail="Ungültiges Livestream-Passwort")
+
+
+@router.post("/worker-tick")
+def trigger_worker_tick(token: Optional[str] = None):
+    """
+    Shared-Hosting Cron-Fallback: Arbeitet genau einen anstehenden Worker-Job ab.
+    Geschützt über WORKER_CRON_TOKEN aus backend/.env.
+    """
+    import hmac
+    from services.worker_manager import process_one_worker_tick, BACKEND_DIR
+
+    expected = os.environ.get("WORKER_CRON_TOKEN", "").strip()
+    if not expected:
+        env_path = os.path.join(BACKEND_DIR, ".env")
+        if os.path.isfile(env_path):
+            try:
+                with open(env_path, "r", encoding="utf-8") as fh:
+                    for line in fh:
+                        if line.strip().startswith("WORKER_CRON_TOKEN="):
+                            expected = line.strip().split("=", 1)[1].strip().strip('"')
+                            break
+            except OSError:
+                pass
+
+    if not expected or not token or not hmac.compare_digest(token.strip(), expected):
+        raise HTTPException(status_code=403, detail="Ungültiger Worker-Token")
+
+    return process_one_worker_tick()

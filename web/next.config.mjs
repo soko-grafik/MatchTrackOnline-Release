@@ -1,8 +1,9 @@
 import withPWAInit from "@ducanh2912/next-pwa";
 
+const isStaticExport = process.env.NEXT_EXPORT === "true";
+
 const nextConfig = {
-  // Commented out for VPS deployment with PM2 (allows running next start)
-  // output: 'export',
+  ...(isStaticExport ? { output: "export" } : {}),
   trailingSlash: true,
   images: {
     unoptimized: true,

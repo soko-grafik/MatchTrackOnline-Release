@@ -34,6 +34,10 @@ export default function InstallWizard() {
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [lang, setLang] = useState<'de' | 'en'>('de');
+  const [needsBootstrap, setNeedsBootstrap] = useState(false);
+  const [bootstrapping, setBootstrapping] = useState(false);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [detectedCapabilities, setDetectedCapabilities] = useState<any>(null);
   
   // Step 2: Hosting Type & Dependency Setup
   const [hostingType, setHostingType] = useState<'cgi' | 'vps'>('cgi');
@@ -423,6 +427,57 @@ export default function InstallWizard() {
     }
   };
 
+  // Check installation status & auto-detect hosting mode / origin URL on mount
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setAppUrl(window.location.origin);
+    }
+    api
+      .get('/install/status')
+      .then((res) => {
+        const data = res.data;
+        if (!data) return;
+        if (data.installed === true) {
+          router.replace('/login');
+          return;
+        }
+        if (data.needs_bootstrap === true) {
+          setNeedsBootstrap(true);
+        }
+        if (data.runtime === 'cgi' || data.runtime === 'vps') {
+          setHostingType(data.runtime);
+        }
+        if (data.capabilities) {
+          setDetectedCapabilities(data.capabilities);
+          if (data.capabilities.direct_mp4_fallback) {
+            setModuleHls(false);
+          }
+        }
+      })
+      .catch(() => {
+        // Ignore transient errors
+      });
+  }, [router]);
+
+  const runAutoBootstrap = async () => {
+    setBootstrapping(true);
+    setBootstrapError(null);
+    try {
+      await api.post('/install/bootstrap');
+      setNeedsBootstrap(false);
+      window.location.reload();
+    } catch (err: any) {
+      setBootstrapError(
+        err?.response?.data?.detail ||
+          (lang === 'de'
+            ? 'Automatische Einrichtung fehlgeschlagen. Bitte prüfe die Python-Rechte auf dem Server.'
+            : 'Automatic bootstrap failed. Please check Python permissions on your server.')
+      );
+    } finally {
+      setBootstrapping(false);
+    }
+  };
+
   // Load modules config & run initial prereqs on step loads
   useEffect(() => {
     if (step === 3 && prereqs.length === 0) {
@@ -464,6 +519,67 @@ export default function InstallWizard() {
 
       {/* Main Container */}
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 py-12 flex flex-col justify-center">
+        {needsBootstrap && (
+          <div className="mb-6 bg-amber-500/10 border border-amber-500/30 rounded-3xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-6 h-6 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-white">
+                  {lang === 'de'
+                    ? 'Ersteinrichtung: Python-Umgebung wird benötigt'
+                    : 'Initial Setup: Python environment required'}
+                </h2>
+                <p className="text-xs text-zinc-300 leading-relaxed">
+                  {lang === 'de'
+                    ? 'Die Backend-Bibliotheken (FastAPI / a2wsgi) sind noch nicht installiert. Klicke auf den Button, um sie automatisch auf dem Server einzurichten.'
+                    : 'Backend libraries (FastAPI / a2wsgi) are not installed yet. Click the button below to install them automatically on your server.'}
+                </p>
+              </div>
+            </div>
+            {bootstrapError && (
+              <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-300">
+                {bootstrapError}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={runAutoBootstrap}
+              disabled={bootstrapping}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+            >
+              <RefreshCw className={`w-4 h-4 ${bootstrapping ? 'animate-spin' : ''}`} />
+              <span>
+                {bootstrapping
+                  ? lang === 'de'
+                    ? 'Richte Python-Umgebung ein (kann 1-2 Min. dauern)...'
+                    : 'Setting up Python environment (may take 1-2 min)...'
+                  : lang === 'de'
+                    ? 'Python-Umgebung automatisch einrichten'
+                    : 'Auto-install Python environment'}
+              </span>
+            </button>
+          </div>
+        )}
+        {detectedCapabilities && !needsBootstrap && (
+          <div className="mb-4 px-4 py-2.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+            <span>
+              {lang === 'de' ? 'Erkannte Laufzeit:' : 'Detected runtime:'}{' '}
+              <strong className="text-emerald-400 uppercase">{detectedCapabilities.runtime}</strong>
+              {' · '}FFmpeg:{' '}
+              <strong className={detectedCapabilities.ffmpeg_available ? 'text-emerald-400' : 'text-amber-400'}>
+                {detectedCapabilities.ffmpeg_available
+                  ? lang === 'de' ? 'Verfügbar' : 'Available'
+                  : lang === 'de' ? 'Direct-MP4 Fallback' : 'Direct-MP4 Fallback'}
+              </strong>
+            </span>
+            <span>
+              Upload-Chunk:{' '}
+              <strong className="text-zinc-200">
+                {Math.round((detectedCapabilities.recommended_chunk_size_bytes || 4194304) / (1024 * 1024))} MB
+              </strong>
+            </span>
+          </div>
+        )}
         <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-3xl overflow-hidden shadow-2xl backdrop-blur-xl relative">
           
           {/* Top Progress bar */}

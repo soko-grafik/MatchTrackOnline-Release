@@ -1,0 +1,54 @@
+DirectoryIndex index.html
+Options -Indexes +FollowSymLinks
+
+# CGI-Ausführung für matchtrack.py aktivieren
+<Files "matchtrack.py">
+  Options +ExecCGI
+  SetHandler cgi-script
+  Require all granted
+</Files>
+
+# Sensible Backend-Dateien vor direktem HTTP-Zugriff schützen
+<FilesMatch "^(\.env|\.env\..*|setup\.lock|worker\.pid|.*\.db|.*\.sqlite3?|.*\.log)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Authorization-Header zuverlässig an CGI durchreichen
+  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+  CGIPassAuth On
+
+  # Direkten Zugriff auf interne Backend-Ordner (außer uploads) blockieren
+  RewriteRule ^backend/(?!uploads/).* - [F,L]
+
+  # Mediendateien direkt über Apache ausliefern (kein CGI-Overhead)
+  RewriteRule ^api/uploads/(.*)$ backend/uploads/$1 [L]
+  RewriteRule ^uploads/(.*)$ backend/uploads/$1 [L]
+
+  # Alle API-Anfragen an die Python-CGI-Bridge weiterleiten
+  RewriteRule ^api/(.*)$ matchtrack.py [L,QSA]
+  RewriteRule ^api$ matchtrack.py [L,QSA]
+
+  # Next.js statische Assets direkt ausliefern
+  RewriteCond %{REQUEST_URI} ^/_next/ [NC]
+  RewriteRule ^ - [L]
+
+  # Existierende Dateien direkt ausliefern
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^ - [L]
+
+  # Existierende Verzeichnisse direkt ausliefern
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Dynamische Spieler-Detailseite im Static-Export-Modus abfangen
+  RewriteRule ^players/[^/]+/?$ /players/placeholder/index.html [L]
+
+  # Fallback auf Next.js SPA / Root-Index
+  RewriteRule . /index.html [L]
+</IfModule>
+
+ErrorDocument 404 /index.html

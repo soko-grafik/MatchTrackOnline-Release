@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from db.session import get_db, reinit_db_engine
 from models.models import Base, User, UserRole, SystemSettings
 from core.security import get_password_hash
+from services.worker_manager import detect_server_capabilities, ensure_worker_running
 
 router = APIRouter()
 
@@ -98,8 +99,15 @@ def update_env_file(updates: dict):
 # Endpoints
 @router.get("/status")
 def get_install_status():
-    """Checks if the application has already been installed."""
-    return {"installed": os.path.exists(LOCK_FILE)}
+    """Checks if the application has already been installed and returns server capabilities."""
+    installed = os.path.exists(LOCK_FILE)
+    caps = detect_server_capabilities()
+    return {
+        "installed": installed,
+        "needs_bootstrap": False,
+        "runtime": caps["runtime"],
+        "capabilities": caps,
+    }
 
 @router.post("/prereqs", dependencies=[Depends(check_not_installed)])
 def check_prerequisites(custom_ffmpeg_path: Optional[str] = None):
@@ -439,10 +447,26 @@ def configure_app(body: ConfigureAppRequest):
 
 @router.post("/complete", dependencies=[Depends(check_not_installed)])
 def complete_installation():
-    """Generates setup.lock file to lock down installer."""
+    """Generates setup.lock file to lock down installer and starts background worker if supported."""
     try:
+        # Ensure WORKER_CRON_TOKEN exists for shared-hosting cron fallback
+        env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env')
+        has_cron_token = bool(os.environ.get("WORKER_CRON_TOKEN"))
+        if not has_cron_token and os.path.exists(env_path):
+            with open(env_path, 'r', encoding='utf-8') as f:
+                if "WORKER_CRON_TOKEN=" in f.read():
+                    has_cron_token = True
+        if not has_cron_token:
+            update_env_file({"WORKER_CRON_TOKEN": secrets.token_hex(24)})
+
         with open(LOCK_FILE, 'w', encoding='utf-8') as f:
             f.write("MatchTracker installed successfully.")
-        return {"success": True, "message": "Installation erfolgreich abgeschlossen und gesperrt."}
+
+        worker_status = ensure_worker_running()
+        return {
+            "success": True,
+            "message": "Installation erfolgreich abgeschlossen und gesperrt.",
+            "worker": worker_status,
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Konnte setup.lock nicht schreiben: {str(e)}")

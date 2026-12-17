@@ -63,6 +63,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           sessionStorage.removeItem('matchtracker_user');
         }
       }
+
+      // Auto-redirect to guided /install wizard on fresh installations
+      if (!window.location.pathname.startsWith('/install')) {
+        api
+          .get('/install/status')
+          .then((res) => {
+            if (res.data && (res.data.installed === false || res.data.needs_bootstrap === true)) {
+              window.location.href = '/install/';
+            }
+          })
+          .catch(() => {
+            // Backend unreachable or already configured: keep normal flow
+          });
+      }
     }
     setLoading(false);
   }, []);

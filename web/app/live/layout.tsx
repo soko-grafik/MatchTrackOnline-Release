@@ -1,12 +1,11 @@
 import type { Metadata } from 'next';
 
-export const dynamic = 'force-dynamic';
-
 export async function generateMetadata(): Promise<Metadata> {
   let title = "MatchTrack - Livestream";
   let description = "Live-Übertragung direkt vom Spielfeldrand auf MatchTrack Online ansehen!";
   let imageUrl = "https://matchtrack.de/icon.png";
 
+  if (process.env.NEXT_EXPORT !== 'true') {
   try {
     const backendUrl = process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000";
     const res = await fetch(`${backendUrl}/public/livestream`, {
@@ -45,6 +44,7 @@ export async function generateMetadata(): Promise<Metadata> {
     }
   } catch (err) {
     // Bei Build oder temporärer Backend-Unerreichbarkeit Fallback nutzen
+  }
   }
 
   return {

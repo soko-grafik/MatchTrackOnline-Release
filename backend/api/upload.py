@@ -19,6 +19,7 @@ from core.security import get_password_hash
 from services.thumbnail_service import generate_thumbnail
 from services.notification_service import notify_subscribers, notify_users_new_video
 from services.hls_service import generate_hls_playlist
+from services.worker_manager import is_cgi_runtime, ensure_worker_running
 
 router = APIRouter()
 
@@ -349,7 +350,11 @@ async def init_upload_session(
         pass
 
     chunk_size = int(payload.chunk_size_bytes or DEFAULT_CHUNK_SIZE)
-    chunk_size = max(MIN_CHUNK_SIZE, min(MAX_CHUNK_SIZE, chunk_size))
+    max_allowed_chunk = (4 * 1024 * 1024) if is_cgi_runtime() else MAX_CHUNK_SIZE
+    chunk_size = max(MIN_CHUNK_SIZE, min(max_allowed_chunk, chunk_size))
+    # Direct-MP4 fallback if server has no ffmpeg installed
+    effective_skip_conversion = bool(payload.skip_conversion) or (shutil.which("ffmpeg") is None)
+    ensure_worker_running()
 
     upload_id = str(uuid.uuid4())
     session_dir = os.path.join(STAGING_ROOT, upload_id)
@@ -369,7 +374,7 @@ async def init_upload_session(
         "video_quality": payload.video_quality,
         "is_password_protected": bool(payload.is_password_protected),
         "password": payload.password if payload.is_password_protected else None,
-        "skip_conversion": bool(payload.skip_conversion),
+        "skip_conversion": effective_skip_conversion,
         "notify_team_members": bool(payload.notify_team_members),
         "notify_user_ids": payload.notify_user_ids,
         "chunk_size_bytes": chunk_size,
