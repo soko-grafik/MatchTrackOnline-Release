@@ -24,7 +24,10 @@ from services.worker_manager import is_cgi_runtime, ensure_worker_running
 router = APIRouter()
 
 STAGING_ROOT = os.path.join(UPLOAD_DIR, "_staging")
-os.makedirs(STAGING_ROOT, exist_ok=True)
+try:
+    os.makedirs(STAGING_ROOT, exist_ok=True)
+except OSError:
+    pass
 
 _SESSION_ASYNC_LOCKS: Dict[str, asyncio.Lock] = {}
 _SESSION_LOCK_MUTEX = threading.Lock()

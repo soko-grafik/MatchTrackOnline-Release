@@ -122,12 +122,11 @@ app.add_middleware(SelectiveGZipMiddleware, minimum_size=1000)
 
 from db.session import UPLOAD_DIR, engine, SessionLocal
 
-os.makedirs(os.path.join(UPLOAD_DIR, "avatars"), exist_ok=True)
-os.makedirs(os.path.join(UPLOAD_DIR, "thumbnails"), exist_ok=True)
-os.makedirs(os.path.join(UPLOAD_DIR, "diagrams"), exist_ok=True)
-os.makedirs(os.path.join(UPLOAD_DIR, "tactics"), exist_ok=True)
-os.makedirs(os.path.join(UPLOAD_DIR, "sponsors"), exist_ok=True)
-os.makedirs(os.path.join(UPLOAD_DIR, "preview"), exist_ok=True)
+for _sub in ("avatars", "thumbnails", "diagrams", "tactics", "sponsors", "preview"):
+    try:
+        os.makedirs(os.path.join(UPLOAD_DIR, _sub), exist_ok=True)
+    except OSError:
+        pass
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 app.mount("/backend/uploads", StaticFiles(directory=UPLOAD_DIR), name="backend_uploads")
 app.mount("/api/uploads", StaticFiles(directory=UPLOAD_DIR), name="api_uploads")

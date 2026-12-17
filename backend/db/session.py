@@ -8,11 +8,18 @@ from dotenv import load_dotenv
 BASE_DIR = os.path.dirname(os.path.abspath(os.path.dirname(__file__)))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 DB_PATH = os.path.join(BASE_DIR, 'matchtracker.db')
-UPLOAD_DIR = os.getenv("UPLOAD_DIR", os.path.join(ROOT_DIR, "uploads"))
 
 # .env laden falls vorhanden (sowohl backend/.env als auch root .env)
 load_dotenv(os.path.join(ROOT_DIR, '.env'))
 load_dotenv(os.path.join(BASE_DIR, '.env'), override=True)
+
+_default_upload_dir = os.path.join(ROOT_DIR, "uploads")
+if (
+    os.environ.get("MATCHTRACK_RUNTIME", "").lower() == "cgi"
+    or (not os.path.isdir(_default_upload_dir) and os.path.isdir(os.path.join(BASE_DIR, "uploads")))
+):
+    _default_upload_dir = os.path.join(BASE_DIR, "uploads")
+UPLOAD_DIR = os.getenv("UPLOAD_DIR", _default_upload_dir)
 
 # MySQL Konfiguration aus Umgebungsvariablen lesen
 DB_USER = os.getenv("DB_USER")

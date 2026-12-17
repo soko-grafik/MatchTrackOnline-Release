@@ -1,11 +1,11 @@
-release: [v1.0.8] fix(install): allow temporary SECRET_KEY before setup.lock exists (dev: ef19ceb8)
+release: [v1.0.9] fix(install): default UPLOAD_DIR to backend/uploads in CGI/FTP mode and guard import-time makedirs (dev: cb5591a0)
 
 Letzte Änderungen:
+* fix(install): default UPLOAD_DIR to backend/uploads in CGI/FTP mode and guard import-time makedirs (cb5591a0)
 * fix(install): allow temporary SECRET_KEY before setup.lock exists (ef19ceb8)
 * fix(install): allow FastAPI boot before .env exists and add /install/bootstrap-status (f7fd9032)
 * fix(release): route /api directly via matchtrack.py CGI in .htaccess (da86327e)
 * feat(release): add api.php bridge and async core bootstrap for Zero-SSH FTP installs (55c0e193)
 * feat(release): add Zero-SSH FTP static export, CGI auto-bootstrap, and auto-worker (6c0728c7)
-* fix(release): avoid batch delayed-expansion bug in build_production.bat (277297e2)
 
-Build-Zeitstempel: 2026-12-17 12:14:09
+Build-Zeitstempel: 2026-12-17 12:21:51

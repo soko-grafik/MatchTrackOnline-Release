@@ -16,7 +16,10 @@ router = APIRouter()
 require_tactics_access = require_module_access("TACTICS")
 
 TACTICS_UPLOAD_DIR = os.path.join(UPLOAD_DIR, "tactics")
-os.makedirs(TACTICS_UPLOAD_DIR, exist_ok=True)
+try:
+    os.makedirs(TACTICS_UPLOAD_DIR, exist_ok=True)
+except OSError:
+    pass
 
 
 # --- Helper for Thumbnail Saving ---

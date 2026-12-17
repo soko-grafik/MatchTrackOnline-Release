@@ -19,7 +19,10 @@ from services.notification_service import send_email
 router = APIRouter()
 
 UPLOAD_AVATAR_DIR = os.path.join(UPLOAD_DIR, "avatars")
-os.makedirs(UPLOAD_AVATAR_DIR, exist_ok=True)
+try:
+    os.makedirs(UPLOAD_AVATAR_DIR, exist_ok=True)
+except OSError:
+    pass
 
 class UserProfileUpdate(BaseModel):
     username: Optional[str] = None
